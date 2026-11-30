@@ -11,7 +11,6 @@
 #include "services/business_account/BusinessAccountService.h"
 #include "services/business_api_keys/BusinessApiKeyService.h"
 #include "services/email/EmailApi.h"
-#include "services/erp_api/ErpApi.h"
 #include "services/hubtel_api/HubtelApi.h"
 #include "services/magma_net/MagmaNetService.h"
 #include "services/pay_stack_api/PaystackApi.h"
@@ -40,7 +39,6 @@ namespace data_support::plugins {
         services::HubtelApi &getHubtelApi() { return hubtelApi_; }
         services::PaystackApi &getPaystackApi() { return paystackApi_; }
         services::EmailApi &getEmailApi() { return emailApi_; }
-        services::ErpApi &getErpApi() { return erpApi_; }
         services::RedisCacheManager &getRedisCacheManager() { return redisCacheService_; }
         services::BusinessAccountService &getBusinessAccountService() { return businessAccountService_; }
         services::BusinessApiKeyService &getBusinessApiKeyService() { return businessApiKeyService_; }
@@ -53,7 +51,6 @@ namespace data_support::plugins {
         services::HubtelApi hubtelApi_;
         services::PaystackApi paystackApi_;
         services::EmailApi emailApi_;
-        services::ErpApi erpApi_;
         services::RedisCacheManager redisCacheService_;
         services::BusinessAccountService businessAccountService_;
         services::BusinessApiKeyService businessApiKeyService_;
