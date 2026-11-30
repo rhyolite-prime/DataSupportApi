@@ -63,17 +63,13 @@ add_executable(${PROJECT_NAME} main.cc
         services/turbo_ledger/TurboLedgerService.h
         services/turbo_ledger/TurboLedgerService.cc
         dto/turbo_ledger/CreateIndividualAccountDto.h
-        services/erp_api/ErpApi.h
-        services/erp_api/ErpApi.cc
         services/email/EmailApi.h
         dto/SendEmailDto.h
         services/email/EmailApi.cc
-        dto/erp_api/SyncApiCredentialDto.h
-        dto/erp_api/UnifiedSyncDto.h
+
         services/pay_stack_api/PaystackApi.h
         services/pay_stack_api/PaystackApi.cc
-        dto/erp_api/UnifiedFilterDto.h
-        dto/erp_api/BasePosDto.h
+
         services/magma_net/MagmaNetService.h
         services/magma_net/MagmaNetService.cc
         controllers/MagmaControllerSupport.h
