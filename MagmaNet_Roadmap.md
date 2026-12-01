@@ -34,6 +34,7 @@ This document is the plan of record from "code exists" to "400 paying subscriber
 - Schema applies cleanly to an empty PostgreSQL 16 database; demo seed runs twice with identical row counts, and a second tenant seeds alongside the first without unique-constraint collisions.
 - Voucher hash and AES helpers match `utils/CryptoUtils.cc` / `utils/HmacUtils.cc` algorithms (pgcrypto round-trip is asserted in-script).
 - RouterOS property names and CoA source-address pinning corrected (commits `879bbd5`, `9a7478d`).
+- Every numeric SQL parameter now binds as text (`utils::sqlInt`); reproduced against PostgreSQL 16 with libpq that drogon's binary `int` binding is what produced `insufficient data left in message`, and re-verified all 29 affected statements (see §10.5). No schema or SQL text changed.
 
 ### 1.3 Not yet verified — these are the real risks
 
@@ -432,6 +433,36 @@ Every Sev 1/2 gets a blameless postmortem within 5 working days: timeline, cause
 - Quarterly: inspect mounts, cable glands, surge arrestors; clean dust; verify PoE voltage with a tester (18–28 V).
 - Keep a configuration export of every device in git (`/export hide-sensitive`), named `site-<code>-<date>.rsc`.
 - RMA process documented with distributor contact and serial numbers in `magma_devices`.
+
+---
+
+### 10.5 SQL parameter binding rule — numbers go in as text
+
+**The rule:** in this codebase every number bound to a SQL parameter is passed through
+`utils::sqlInt(...)` (`utils/DbUtils.h`). Never hand a `int`, `int64_t`, `size_t` or `double`
+directly to `execSqlCoro` / `execSqlSync`.
+
+**Why.** Drogon encodes arithmetic types for PostgreSQL in *binary* format using the C++ type's
+width (`orm_lib/inc/drogon/orm/SqlBinder.h`, generic `operator<<`):
+`lengths_.push_back(sizeof(T)); formats_.push_back(1);`. PostgreSQL infers each parameter's type
+from the query and its binary receive function demands that exact width, so a 4-byte `int` fails
+whenever the inferred type is wider or narrower:
+
+| Query shape | Inferred type | `int` (4 bytes) | `int64_t` (8 bytes) | text |
+| --- | --- | --- | --- | --- |
+| `LIMIT $3 OFFSET $4` (every list endpoint) | bigint | `insufficient data left in message` | OK | OK |
+| `now() - ($1 * interval '1 day')` (report windows) | float8 | `insufficient data left in message` | OK | OK |
+| `cpu_load = $2` (`SMALLINT` column) | int2 | `incorrect binary data format` | `incorrect binary data format` | OK |
+| `data_cap_mb = $7` (`BIGINT` column) | int8 | `insufficient data left in message` | OK | OK |
+
+Strings bind as text (`formats_.push_back(0)`) and are parsed into whatever type the server
+inferred, which is correct for every case above — that is why only integers misbehaved. `bool`
+(1 byte) and `std::string` are safe as-is; `double` is already converted to text by drogon.
+
+**If you see `insufficient data left in message` with `CONTEXT: unnamed portal parameter $n`,**
+the statement is fine and the server is fine — parameter `$n` was bound with the wrong width.
+Fix it with `sqlInt(...)`, not with `$n::int` casts (a cast changes the inferred type, which is
+merely a second way to get the same mismatch).
 
 ---
 

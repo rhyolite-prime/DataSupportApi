@@ -86,9 +86,9 @@ namespace data_support::services {
                 "quantity, unit_price, wholesale_price, owner_type, owner_agent_id, status, expires_at) "
                 "VALUES ($1,$2,$3,$4,NULLIF($5,'')::uuid,$6,$7,$8,$9,NULLIF($10,'')::uuid,'DRAFT', "
                 "now() + ($11 * interval '1 day'))",
-                batchId, businessId, batchCode, planId, zoneId, dto.quantity,
+                batchId, businessId, batchCode, planId, zoneId, sqlInt(dto.quantity),
                 unitPrice, wholesale, dto.ownerAgentId.empty() ? "BUSINESS" : "AGENT",
-                dto.ownerAgentId, expiresInDays);
+                dto.ownerAgentId, sqlInt(expiresInDays));
 
             std::vector<std::string> sampleCodes;
             for (int i = 0; i < dto.quantity; ++i) {
@@ -153,7 +153,7 @@ namespace data_support::services {
                 "FROM magma_voucher_batches b JOIN magma_data_plans p ON p.id=b.plan_id "
                 "LEFT JOIN magma_zones z ON z.id=b.zone_id "
                 "WHERE b.business_id=$1 ORDER BY b.created_at DESC LIMIT $2 OFFSET $3",
-                businessId, pageSize, (pageNo - 1) * pageSize);
+                businessId, sqlInt(pageSize), sqlInt((pageNo - 1) * pageSize));
 
             Json::Value result;
             result["batches"] = rowsToJson(rows);

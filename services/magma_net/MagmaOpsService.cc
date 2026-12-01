@@ -40,7 +40,7 @@ namespace data_support::services {
                 "WHERE t.business_id=$1 AND ($2='' OR t.status=$2) "
                 "ORDER BY CASE t.priority WHEN 'URGENT' THEN 0 WHEN 'HIGH' THEN 1 ELSE 2 END, "
                 "t.created_at DESC LIMIT $3 OFFSET $4",
-                businessId, status, pageSize, (pageNo - 1) * pageSize);
+                businessId, status, sqlInt(pageSize), sqlInt((pageNo - 1) * pageSize));
             co_return okResponse("Tickets", rowsToJson(rows));
         } catch (const std::exception &e) {
             LOG_ERROR << "[MagmaNet] listTickets error: " << e.what();
@@ -91,7 +91,7 @@ namespace data_support::services {
                 "VALUES ($1,$2,NULLIF($3,'')::uuid,NULLIF($4,'')::uuid,$5,$6,'OPEN',$7,NULLIF($8,''), "
                 "now() + ($9 * interval '1 hour')) RETURNING *",
                 id, businessId, jsonString(body, "zoneId"), jsonString(body, "subscriberId"),
-                category, priority, subject, jsonString(body, "description"), slaHours);
+                category, priority, subject, jsonString(body, "description"), sqlInt(slaHours));
 
             const std::string description = jsonString(body, "description");
             if (!description.empty()) {
@@ -179,7 +179,7 @@ namespace data_support::services {
                 "LEFT JOIN magma_subscribers s ON s.id=w.subscriber_id "
                 "WHERE w.business_id=$1 AND ($2='' OR w.status=$2) "
                 "ORDER BY w.scheduled_at NULLS LAST, w.created_at DESC LIMIT $3 OFFSET $4",
-                businessId, status, pageSize, (pageNo - 1) * pageSize);
+                businessId, status, sqlInt(pageSize), sqlInt((pageNo - 1) * pageSize));
             co_return okResponse("Work orders", rowsToJson(rows));
         } catch (const std::exception &e) {
             LOG_ERROR << "[MagmaNet] listWorkOrders error: " << e.what();
@@ -398,7 +398,8 @@ namespace data_support::services {
             if (limit < 1 || limit > 500) limit = 50;
             auto rows = co_await db->execSqlCoro(
                 "SELECT id, event_type, aggregate_id, payload, attempts FROM magma_outbox "
-                "WHERE status='PENDING' AND next_attempt_at <= now() ORDER BY id LIMIT $1", limit);
+                "WHERE status='PENDING' AND next_attempt_at <= now() ORDER BY id LIMIT $1",
+                sqlInt(limit));
 
             int processed = 0;
             int failed = 0;
@@ -414,7 +415,7 @@ namespace data_support::services {
                 if (ok) {
                     co_await db->execSqlCoro(
                         "UPDATE magma_outbox SET status='DONE', processed_at=now(), last_error=NULL "
-                        "WHERE id=$1", id);
+                        "WHERE id=$1", sqlInt(id));
                     ++processed;
                 } else {
                     const int nextAttempt = attempts + 1;
@@ -424,7 +425,7 @@ namespace data_support::services {
                         "next_attempt_at=now() + ($3 * interval '1 minute'), "
                         "status=CASE WHEN attempts + 1 >= 8 THEN 'DEAD' ELSE 'PENDING' END "
                         "WHERE id=$1",
-                        id, "Handler returned failure", delayMinutes);
+                        id, "Handler returned failure", sqlInt(delayMinutes));
                     ++failed;
                 }
             }
@@ -466,7 +467,7 @@ namespace data_support::services {
             auto rows = co_await db->execSqlCoro(
                 "SELECT id, actor_type, actor_id, action, entity, entity_id, after, created_at "
                 "FROM magma_audit_log WHERE business_id=$1 ORDER BY created_at DESC "
-                "LIMIT $2 OFFSET $3", businessId, pageSize, (pageNo - 1) * pageSize);
+                "LIMIT $2 OFFSET $3", businessId, sqlInt(pageSize), sqlInt((pageNo - 1) * pageSize));
             co_return okResponse("Audit log", rowsToJson(rows));
         } catch (const std::exception &e) {
             LOG_ERROR << "[MagmaNet] listAuditLog error: " << e.what();

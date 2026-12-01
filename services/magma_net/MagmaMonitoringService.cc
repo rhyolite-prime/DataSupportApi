@@ -28,7 +28,8 @@ namespace data_support::services {
                 "WHERE a.business_id=$1 AND ($2=false OR a.resolved_at IS NULL) "
                 "AND ($3='' OR a.severity=$3) "
                 "ORDER BY a.created_at DESC LIMIT $4 OFFSET $5",
-                businessId, openOnly, severity, pageSize, (pageNo - 1) * pageSize);
+                businessId, openOnly, severity, sqlInt(pageSize),
+                sqlInt((pageNo - 1) * pageSize));
             co_return okResponse("Alerts", rowsToJson(rows));
         } catch (const std::exception &e) {
             LOG_ERROR << "[MagmaNet] listAlerts error: " << e.what();
@@ -120,7 +121,7 @@ namespace data_support::services {
                 "ON s.radius_username=r.username "
                 "WHERE s.business_id=$1 AND r.acctstarttime >= now() - ($2 * interval '1 hour') "
                 "AND ($3='' OR s.zone_id::text=$3) "
-                "GROUP BY 1 ORDER BY 1", businessId, hours, zoneId);
+                "GROUP BY 1 ORDER BY 1", businessId, sqlInt(hours), zoneId);
 
             Json::Value series(Json::arrayValue);
             for (const auto &row : rows) {
@@ -155,7 +156,7 @@ namespace data_support::services {
                 "LEFT JOIN magma_sessions s ON s.business_id=$1 "
                 "AND s.started_at <= gs + interval '1 hour' "
                 "AND (s.ended_at IS NULL OR s.ended_at >= gs) "
-                "GROUP BY gs ORDER BY gs", businessId, hours);
+                "GROUP BY gs ORDER BY gs", businessId, sqlInt(hours));
 
             Json::Value series(Json::arrayValue);
             for (const auto &row : rows) {
@@ -184,7 +185,7 @@ namespace data_support::services {
                 "COALESCE(SUM(EXTRACT(EPOCH FROM (COALESCE(resolved_at, now()) - created_at))/60) "
                 "         FILTER (WHERE alert_type='DEVICE_OFFLINE'),0) AS downtime_minutes "
                 "FROM magma_alerts WHERE business_id=$1 AND created_at >= now() - ($2 * interval '1 day')",
-                businessId, days);
+                businessId, sqlInt(days));
 
             auto devices = co_await db->execSqlCoro(
                 "SELECT COUNT(*) AS total, COUNT(*) FILTER (WHERE status='ONLINE') AS online "
