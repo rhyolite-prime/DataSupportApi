@@ -4,6 +4,8 @@
 
 #include "MagmaSubscriberService.h"
 
+#include "MagmaRadiusService.h"
+
 #include "MagmaSupport.h"
 #include "utils/DbUtils.h"
 #include "utils/PhoneNumberFormatter.h"
@@ -45,12 +47,28 @@ namespace data_support::services {
             }
 
             const std::string id = newId();
-            co_await db->execSqlCoro(
+            // The unique index on (business_id, msisdn) closes the SELECT-then-INSERT
+            // race: two simultaneous checkouts for one number produce one account.
+            auto created = co_await db->execSqlCoro(
                 "INSERT INTO magma_subscribers (id, business_id, msisdn, full_name, email, "
                 "subscriber_type, auth_type, home_zone_id, first_seen_at) "
                 "VALUES ($1,$2,NULLIF($3,''),NULLIF($4,''),NULLIF($5,''),'WALK_IN','HOTSPOT',"
-                "NULLIF($6,'')::uuid, now())",
+                "NULLIF($6,'')::uuid, now()) "
+                "ON CONFLICT DO NOTHING RETURNING id",
                 id, businessId, normalised, fullName, email, zoneId);
+            if (!created.empty()) {
+                co_return id;
+            }
+            // Lost the race (or an empty MSISDN); read back whichever row won.
+            auto winner = co_await db->execSqlCoro(
+                "SELECT id FROM magma_subscribers WHERE business_id=$1 AND msisdn=$2",
+                businessId, normalised);
+            if (!winner.empty()) {
+                co_await db->execSqlCoro(
+                    "UPDATE magma_subscribers SET last_seen_at=now() WHERE id=$1",
+                    winner[0]["id"].as<std::string>());
+                co_return winner[0]["id"].as<std::string>();
+            }
             co_return id;
         } catch (const std::exception &e) {
             LOG_ERROR << "[MagmaNet] ensureSubscriber error: " << e.what();
@@ -381,6 +399,8 @@ namespace data_support::services {
                 "DELETE FROM " + schema + ".radcheck WHERE username IN "
                 "(SELECT radius_username FROM magma_subscriptions WHERE subscriber_id=$1)",
                 subscriberId);
+            // The account credential lives on the MSISDN, not on a subscription.
+            co_await radius_.removeAccount(businessId, subscriberId);
             co_await magma::auditLog(businessId, "STAFF", "", "SUBSCRIBER_SUSPENDED",
                                      "magma_subscribers", subscriberId,
                                      Json::Value(reason));
@@ -406,6 +426,7 @@ namespace data_support::services {
             co_await db->execSqlCoro(
                 "UPDATE magma_subscriptions SET status='ACTIVE', updated_at=now() "
                 "WHERE subscriber_id=$1 AND status='SUSPENDED' AND expires_at > now()", subscriberId);
+            co_await radius_.refreshAccount(businessId, subscriberId);
             co_return okResponse("Subscriber resumed", jsonRow(rows[0]));
         } catch (const std::exception &e) {
             LOG_ERROR << "[MagmaNet] resumeSubscriber error: " << e.what();
@@ -425,7 +446,8 @@ namespace data_support::services {
             }
             co_await db->execSqlCoro(
                 "UPDATE magma_subscriptions SET status='CANCELLED', ended_at=now(), updated_at=now() "
-                "WHERE subscriber_id=$1 AND status IN ('ACTIVE','SUSPENDED')", subscriberId);
+                "WHERE subscriber_id=$1 AND status IN ('ACTIVE','SUSPENDED','QUEUED')", subscriberId);
+            co_await radius_.removeAccount(businessId, subscriberId);
             co_return okResponse("Subscriber churned", jsonRow(rows[0]));
         } catch (const std::exception &e) {
             LOG_ERROR << "[MagmaNet] churnSubscriber error: " << e.what();

@@ -18,7 +18,8 @@ namespace data_support::services {
 
     MagmaNetService::MagmaNetService()
         : radius_(),
-          subscribers_(),
+          accounts_(radius_, sms_),
+          subscribers_(radius_),
           billing_(radius_, subscribers_, payments_, sms_),
           zones_(),
           plans_(),

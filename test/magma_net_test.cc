@@ -9,6 +9,7 @@
 
 #include <string>
 
+#include "services/magma_net/MagmaAccountRules.h"
 #include "utils/HmacUtils.h"
 
 using data_support::utils::HmacUtils;
@@ -103,4 +104,30 @@ DROGON_TEST(MagmaBase32IsCrockford)
     CHECK(encoded.find('L') == std::string::npos);
     CHECK(encoded.find('O') == std::string::npos);
     CHECK(encoded.find('U') == std::string::npos);
+}
+
+DROGON_TEST(MagmaAccountPasswordPolicy)
+{
+    using data_support::services::magma::passwordProblem;
+
+    CHECK(passwordProblem("Magma@2026").empty());
+    CHECK(passwordProblem("aB3defgh").empty());
+
+    CHECK(!passwordProblem("short1").empty());          // too short
+    CHECK(!passwordProblem("allletters").empty());      // no digit
+    CHECK(!passwordProblem("12345678").empty());        // no letter
+    CHECK(!passwordProblem("has space 1").empty());     // no spaces
+    CHECK(!passwordProblem(std::string(65, 'a') + "1").empty());  // too long
+}
+
+DROGON_TEST(MagmaSubscriberTokenIsScoped)
+{
+    // The portal's /account endpoint trusts only tokens minted for SUBSCRIBER;
+    // a staff or agent token must not open a customer's account.
+    const std::string key = "token-key";
+    const std::string subscriber = HmacUtils::signToken(key, "biz-1", "sub-1", "SUBSCRIBER", 3600);
+    CHECK(HmacUtils::verifyToken(key, subscriber).role == "SUBSCRIBER");
+
+    const std::string staff = HmacUtils::signToken(key, "biz-1", "staff-1", "ADMIN", 3600);
+    CHECK(HmacUtils::verifyToken(key, staff).role != "SUBSCRIBER");
 }
