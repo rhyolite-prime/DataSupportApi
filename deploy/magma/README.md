@@ -186,6 +186,92 @@ address `10.200.1.1`, `service=login` (inert unless `/user aaa` uses RADIUS):
 ```
 
 
+### Subscriber accounts (MSISDN + password)
+
+`migrations/0005_subscriber_accounts.sql` turns a subscriber into an **account**.
+Vouchers and cash sales still work; they now credit the account instead of
+minting a throw-away network identity.
+
+| Question | Answer |
+| --- | --- |
+| What is the username? | The MSISDN, normalised to `0XXXXXXXXX` (what `PhoneNumberFormatter` produces) |
+| What is the password? | Whatever the customer chose in the portal, stored as bcrypt and sent to RADIUS as `Crypt-Password` |
+| How do they set it? | `POST /portal/auth/password/request` → SMS code, then `POST /portal/auth/password` with the code |
+| How many devices? | `Simultaneous-Use := <plan.device_limit>` (1–3); every session debits the same pool |
+| What if they buy twice? | The second bundle **queues** behind the running one; consumption is FIFO |
+| Unlimited over a volume bundle? | The unlimited package wins — volume bundles pause untouched and resume at expiry |
+| Where do the bytes go? | `magma_usage_debits`, one row per (session, bundle), so a dispute is answerable |
+
+**FreeRADIUS must be able to check the hash.** `Crypt-Password` is verified with
+crypt(3), and the browser must be able to send the password, so the hotspot has
+to use **PAP**:
+
+```rsc
+/ip hotspot profile set [find name=magma-hotspot] login-by=http-pap
+```
+
+Without that the gateway sends CHAP and a bcrypt hash cannot be checked — logins
+fail with "invalid username or password" while `radtest` succeeds. PPPoE already
+uses PAP (`/ppp aaa set use-radius=yes`), so the same credential works there.
+
+**The RADIUS shape for an account** (what `MagmaRadiusService::projectAccount`
+writes, idempotently):
+
+```text
+radcheck  <msisdn>  Crypt-Password     :=  $2b$08$…
+radcheck  <msisdn>  Simultaneous-Use   :=  2
+radreply  <msisdn>  Mikrotik-Rate-Limit       =  2000k/5000k
+radreply  <msisdn>  Session-Timeout           =  2592000
+radreply  <msisdn>  Idle-Timeout              =  1800
+radreply  <msisdn>  Acct-Interim-Interval     =  60
+radreply  <msisdn>  Mikrotik-Total-Limit      =  2147483648   -- only for volume bundles
+radreply  <msisdn>  Mikrotik-Total-Limit-Gigawords = 0
+```
+
+`Session-Timeout` is capped at 24 h per login (the bundle's own clock is what
+ends it); `Mikrotik-Total-Limit` carries the **shared** pool and is omitted while
+an unlimited package is running, so volume bundles cannot cap an unlimited
+session.
+
+Each account additionally keeps one `mg:<subscription-uuid>` credential — the
+one the portal uses to log a device in immediately after a purchase, before a
+password exists. It follows the bundle in force and is deleted when that bundle
+ends; `loginClient` reads it from the bundle in force, not merely the newest row.
+
+**Bundle switches do not disconnect anyone.** `refreshAccount` re-projects the
+credential and sends a CoA **rate/limit change** to the live sessions
+(`/radius incoming set accept=yes port=3799`). Only a customer with nothing left
+(no bundle in force) is disconnected.
+
+**Telemetry to watch**
+
+```sql
+SELECT status, count(*) FROM magma_subscriptions GROUP BY 1;
+SELECT count(*) FROM magma_subscriptions WHERE status='QUEUED';
+SELECT count(*), sum(bytes) FROM magma_usage_debits WHERE created_at > now() - interval '1 day';
+SELECT username, attribute, value FROM radius.radcheck WHERE username NOT LIKE 'mg:%';
+```
+
+The ten-minute job (`syncUsage` → `enforceLimits`) writes debits, refreshes
+`remaining_mb`, depletes exhausted bundles, promotes the next `QUEUED` bundle and
+re-projects it. `enforceLimits` also self-heals: an account with a queued bundle
+and nothing in force is promoted even if an earlier promotion failed.
+
+**Runbook**
+
+| Task | How |
+| --- | --- |
+| Customer forgot the password | They use `auth/password/request` themselves; support must not set passwords by hand |
+| Support goodwill bundle | `POST /admin/subscribers/{id}/bundles` with `{"planId":…, "note":…}` — activates now or queues |
+| Portal says the gateway rejects the login | Run `radtest <msisdn> <password> 127.0.0.1 0 testing123`; if that passes, check `login-by=http-pap` and that `radius.nas` has the gateway |
+| Rate looks stale after a manual DB fix | `POST /admin/subscribers/{id}/credential/refresh` (CoA, no disconnect) |
+| Verify the hash | `SELECT crypt('their-password', password_hash) = password_hash FROM magma_subscribers WHERE msisdn='0244123456';` |
+
+**Demo credentials** seeded for the first four subscribers (staging only):
+`0244123456`, `0201234567`, `0551234567`, `0271234567` — password `Magma@2026`.
+The seed also gives Ama a paying-ahead bundle (`QUEUED`, MONTH-1) and one
+`magma_usage_debits` row so the portal account page is not empty.
+
 ## 4. Gateways and APs
 
 1. Import `wireguard/gateway-wg.rsc` on the gateway (unique `10.200.1.x`).
@@ -313,6 +399,10 @@ Public (captive portal, no API key):
 | POST | `/api/v1/magma/portal/agents/login` | agent app login |
 | POST | `/api/v1/magma/portal/agents/pin/reset/request` | agent OTP |
 | POST | `/api/v1/magma/portal/agents/pin/reset` | complete reset |
+| POST | `/api/v1/magma/portal/auth/password/request` | SMS code to set/reset a password |
+| POST | `/api/v1/magma/portal/auth/password` | verify the code, set the password, project it |
+| POST | `/api/v1/magma/portal/auth/login` | MSISDN + password login (optional gateway login) |
+| GET | `/api/v1/magma/portal/account` | balance, bundles, expiry, recent debits (Bearer token) |
 
 Webhooks (called by providers/devices):
 
@@ -327,7 +417,9 @@ Webhooks (called by providers/devices):
 Admin (`ClientId` / `ClientSecret` headers, same keys as the rest of the API):
 `/api/v1/magma/admin/…` — zones, plans, subscribers, subscriptions, money,
 devices, vouchers, agents, alerts, monitoring, reports, tickets, work orders,
-staff, audit, outbox.
+staff, audit, outbox. Subscriber accounts add three:
+`GET subscribers/{id}/account`, `POST subscribers/{id}/bundles` (credit),
+`POST subscribers/{id}/credential/refresh` (re-project + CoA).
 
 Internal: `/api/v1/magma/internal/jobs/{ten-minute,hourly,daily,register-schedules}`
 with `X-Magma-Internal-Secret`.

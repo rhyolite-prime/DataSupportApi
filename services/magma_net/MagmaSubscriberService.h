@@ -12,8 +12,12 @@
 
 namespace data_support::services {
 
+    class MagmaRadiusService;
+
     class MagmaSubscriberService {
     public:
+        explicit MagmaSubscriberService(MagmaRadiusService &radius) : radius_(radius) {}
+
         drogon::Task<dto::BaseApiResponse> createSubscriber(const std::string &businessId,
                                                             const dto::magma_net::SubscriberDto &dto);
         drogon::Task<dto::BaseApiResponse> updateSubscriber(const std::string &businessId,
@@ -59,6 +63,8 @@ namespace data_support::services {
                                   const std::string &subscriberId,
                                   const std::string &mac);
         drogon::Task<bool> isDeviceBlocked(const std::string &businessId, const std::string &mac);
+    private:
+        MagmaRadiusService &radius_;
     };
 
 } // namespace data_support::services

@@ -22,6 +22,10 @@ public:
     ADD_METHOD_TO(MagmaPortalController::login, std::string(PREFIX) + "checkout/{1}/login", Post, Options);
     ADD_METHOD_TO(MagmaPortalController::redeemVoucher, std::string(PREFIX) + "vouchers/redeem", Post, Options);
     ADD_METHOD_TO(MagmaPortalController::createTicket, std::string(PREFIX) + "tickets", Post, Options);
+    ADD_METHOD_TO(MagmaPortalController::accountPasswordRequest, std::string(PREFIX) + "auth/password/request", Post, Options);
+    ADD_METHOD_TO(MagmaPortalController::accountPasswordSet, std::string(PREFIX) + "auth/password", Post, Options);
+    ADD_METHOD_TO(MagmaPortalController::accountLogin, std::string(PREFIX) + "auth/login", Post, Options);
+    ADD_METHOD_TO(MagmaPortalController::account, std::string(PREFIX) + "account", Get, Options);
     ADD_METHOD_TO(MagmaPortalController::agentLogin, std::string(PREFIX) + "agents/login", Post, Options);
     ADD_METHOD_TO(MagmaPortalController::agentPinResetRequest, std::string(PREFIX) + "agents/pin/reset/request", Post, Options);
     ADD_METHOD_TO(MagmaPortalController::agentPinReset, std::string(PREFIX) + "agents/pin/reset", Post, Options);
@@ -35,6 +39,10 @@ public:
     Task<HttpResponsePtr> login(HttpRequestPtr req, std::string intentId);
     Task<HttpResponsePtr> redeemVoucher(HttpRequestPtr req);
     Task<HttpResponsePtr> createTicket(HttpRequestPtr req);
+    Task<HttpResponsePtr> accountPasswordRequest(HttpRequestPtr req);
+    Task<HttpResponsePtr> accountPasswordSet(HttpRequestPtr req);
+    Task<HttpResponsePtr> accountLogin(HttpRequestPtr req);
+    Task<HttpResponsePtr> account(HttpRequestPtr req);
     Task<HttpResponsePtr> agentLogin(HttpRequestPtr req);
     Task<HttpResponsePtr> agentPinResetRequest(HttpRequestPtr req);
     Task<HttpResponsePtr> agentPinReset(HttpRequestPtr req);

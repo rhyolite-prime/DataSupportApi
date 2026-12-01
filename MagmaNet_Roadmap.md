@@ -18,11 +18,12 @@ This document is the plan of record from "code exists" to "400 paying subscriber
 
 | Area | State | Evidence |
 | --- | --- | --- |
-| Control-plane API | Complete: 114 endpoints across admin, portal, webhook and internal controllers | `postman/MagmaNet.postman_collection.json` |
-| Domain services | 12 services + facade (`MagmaNetService`) | `services/magma_net/` |
-| Database | 23 Magma tables + FreeRADIUS `radius` schema | `migrations/0001`–`0004` |
-| AAA integration | RADIUS projection, accounting sync, expiry/depletion enforcement, CoA disconnect + rate change | `MagmaRadiusService.cc` |
+| Control-plane API | Complete: 121 endpoints across admin, portal, webhook and internal controllers | `postman/MagmaNet.postman_collection.json` |
+| Domain services | 13 services + facade (`MagmaNetService`), including subscriber accounts | `services/magma_net/` |
+| Database | 24 Magma tables + FreeRADIUS `radius` schema | `migrations/0001`–`0005` |
+| AAA integration | RADIUS projection (per-bundle and per-account), accounting sync, debit ledger, expiry/depletion enforcement, bundle hand-over, CoA disconnect + rate change | `MagmaRadiusService.cc` |
 | Payments | Hubtel/Paystack adapters, verification-first callbacks, sandbox mode | `MagmaPayService.cc`, `MagmaBillingService.cc` |
+| Subscriber accounts | MSISDN + self-chosen password (SMS OTP), stacked bundles consumed FIFO, shared device pool, `magma_usage_debits` ledger | `MagmaAccountService.cc`, `migrations/0005_subscriber_accounts.sql` |
 | Vouchers & agents | Batches, HMAC code hashes, redemption, agent ledger/settlement | `MagmaVoucherService.cc`, `MagmaAgentService.cc` |
 | Captive portal | Dependency-free SPA | `portal/index.html` |
 | Demo dataset | 25-table seeded fixture, verified idempotent against PostgreSQL 16 | `seeds/magma_demo_data.sql` |
@@ -139,7 +140,7 @@ Estimates are developer-days, assuming one full-time developer plus review.
 | **E9 PPPoE / CPE onboarding** | Fixed-wireless product line | CPE device records, `pppoe_username` provisioning into `radcheck`, per-CPE rate profile, install work order → activation | 8 |
 | **E10 Reports & exports** | Finance and ops self-serve | Sales/revenue/tax/agent/voucher reports export CSV; zone P&L from `magma_zone_costs`; monthly tax pack | 5 |
 | **E11 Notifications** | Fewer "is it down?" calls | Outage/restoration notices to affected subscribers, expiry warnings 24 h ahead, agent low-float alert | 4 |
-| **E12 Subscriber self-service** | Less counter load | Check balance/expiry and top up by MSISDN without re-entering everything | 5 |
+| **E12 Subscriber accounts & self-service** — *delivered* (`migrations/0005`, `MagmaAccountService`) | Fewer "I forgot my pass" counter visits | MSISDN + self-chosen password (bcrypt → `Crypt-Password`, PAP), SMS OTP reset, balance/expiry/bundles/debits in the portal, top-up by MSISDN with automatic FIFO stacking, support credit endpoint | 5 |
 
 ### P2 — growth and polish
 
