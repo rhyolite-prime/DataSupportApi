@@ -236,6 +236,17 @@ namespace data_support::services {
                                                             const std::string &to) {
         try {
             auto db = app().getDbClient();
+
+            // $1 is the tenant. It must appear in the statement: PostgreSQL has to
+            // infer every parameter's type, and an unused parameter fails with
+            // "could not determine data type of parameter $1". Keeping it in all
+            // three branches also stops one tenant reading another's zone figures.
+            auto owned = co_await db->execSqlCoro(
+                "SELECT 1 FROM magma_zones WHERE id=$1 AND business_id=$2", zoneId, businessId);
+            if (owned.empty()) {
+                co_return errorResponse("Zone not found");
+            }
+
             auto rows = co_await db->execSqlCoro(
                 "WITH period AS ("
                 "  SELECT COALESCE(NULLIF($3,'')::date, date_trunc('month', now())::date) AS from_date,"
@@ -243,14 +254,17 @@ namespace data_support::services {
                 "), revenue AS ("
                 "  SELECT COALESCE(SUM(t.amount),0) AS gross, COUNT(*) AS tx_count"
                 "  FROM magma_transactions t JOIN magma_subscriptions s ON s.id=t.subscription_id"
-                "  WHERE s.zone_id=$2 AND t.status='SUCCESS' AND t.purpose IN ('BUNDLE','TOPUP')"
+                "  WHERE t.business_id=$1 AND s.zone_id=$2 AND t.status='SUCCESS'"
+                "    AND t.purpose IN ('BUNDLE','TOPUP')"
                 "    AND t.created_at::date BETWEEN (SELECT from_date FROM period) AND (SELECT to_date FROM period)"
                 "), costs AS ("
                 "  SELECT COALESCE(SUM(amount),0) AS total FROM magma_zone_costs"
-                "  WHERE zone_id=$2 AND period_start >= (SELECT from_date FROM period)"
+                "  WHERE business_id=$1 AND zone_id=$2"
+                "    AND period_start >= (SELECT from_date FROM period)"
                 "    AND period_end <= (SELECT to_date FROM period)"
                 "), subs AS ("
-                "  SELECT COUNT(*) AS active FROM magma_subscriptions WHERE zone_id=$2 AND status='ACTIVE'"
+                "  SELECT COUNT(*) AS active FROM magma_subscriptions"
+                "  WHERE business_id=$1 AND zone_id=$2 AND status='ACTIVE'"
                 ") "
                 "SELECT revenue.gross, revenue.tx_count, costs.total AS cost_total, subs.active, "
                 "CASE WHEN revenue.gross > 0 THEN ROUND((revenue.gross - costs.total) / revenue.gross * 100, 2) ELSE 0 END AS gross_margin_pct "

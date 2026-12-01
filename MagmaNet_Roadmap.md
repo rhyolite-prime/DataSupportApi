@@ -463,6 +463,14 @@ the statement is fine and the server is fine — parameter `$n` was bound with t
 Fix it with `sqlInt(...)`, not with `$n::int` casts (a cast changes the inferred type, which is
 merely a second way to get the same mismatch).
 
+**Every argument you bind must also appear in the SQL.** PostgreSQL infers each parameter's type
+from its use, so a parameter that is bound but unused cannot be typed and the whole statement
+fails with `could not determine data type of parameter $n` — this is what broke
+`GET /zones/{id}/pnl`, where `business_id` was bound as `$1` but the query never referenced it.
+The count must match too: `$1…$n` contiguous, `n` arguments. When a tenant id lands in a
+statement, use it as a real filter (`WHERE … business_id=$1`) rather than deleting the argument —
+an unused tenant id usually means the tenancy check went missing with it.
+
 ---
 
 ## 11. Risk register
