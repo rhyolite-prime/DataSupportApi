@@ -812,6 +812,46 @@ namespace data_support::services {
         }
     }
 
+    Task<dto::BaseApiResponse> MagmaBillingService::listSubscriptions(
+        const std::string &businessId, int pageNo, int pageSize, const std::string &status,
+        const std::string &subscriberId) {
+        try {
+            auto db = app().getDbClient();
+            if (pageNo < 1) pageNo = 1;
+            if (pageSize < 1 || pageSize > 200) pageSize = 50;
+            const int offset = (pageNo - 1) * pageSize;
+
+            auto rows = co_await db->execSqlCoro(
+                "SELECT s.id, s.subscriber_id, sub.msisdn, sub.full_name, s.plan_id, "
+                "p.name AS plan_name, p.plan_type, s.zone_id, z.zone_code, s.status, "
+                "s.purchased_minutes, s.purchased_mb, s.used_seconds, s.used_mb, "
+                "s.starts_at, s.expires_at, s.created_at "
+                "FROM magma_subscriptions s "
+                "JOIN magma_data_plans p ON p.id=s.plan_id "
+                "JOIN magma_zones z ON z.id=s.zone_id "
+                "JOIN magma_subscribers sub ON sub.id=s.subscriber_id "
+                "WHERE s.business_id=$1 AND ($2='' OR s.status=$2) "
+                "AND ($3='' OR s.subscriber_id::text=$3) "
+                "ORDER BY s.created_at DESC LIMIT $4 OFFSET $5",
+                businessId, status, subscriberId, sqlInt(pageSize), sqlInt(offset));
+
+            auto total = co_await db->execSqlCoro(
+                "SELECT COUNT(*) AS count FROM magma_subscriptions WHERE business_id=$1 "
+                "AND ($2='' OR status=$2) AND ($3='' OR subscriber_id::text=$3)",
+                businessId, status, subscriberId);
+
+            Json::Value result;
+            result["subscriptions"] = rowsToJson(rows);
+            result["pageNo"] = pageNo;
+            result["pageSize"] = pageSize;
+            result["total"] = total.empty() ? 0 : total[0]["count"].as<int64_t>();
+            co_return okResponse("Subscriptions", result);
+        } catch (const std::exception &e) {
+            LOG_ERROR << "[MagmaNet] listSubscriptions error: " << e.what();
+            co_return errorResponse("Unable to list subscriptions");
+        }
+    }
+
     Task<dto::BaseApiResponse> MagmaBillingService::getSubscription(
         const std::string &businessId, const std::string &subscriptionId) {
         try {

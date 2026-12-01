@@ -13,6 +13,7 @@
 #include "dto/BaseApiResponse.h"
 #include "plugins/DataSupportServicePlugin.h"
 #include "utils/DbUtils.h"
+#include "utils/PathUtils.h"
 
 namespace data_support::magma {
 
@@ -21,6 +22,24 @@ namespace data_support::magma {
         std::string businessId;
         drogon::HttpResponsePtr error;
     };
+
+    /**
+     * Drogon compiles a "{1}" route parameter into ([^/]*) -- zero or more
+     * characters (HttpControllersRouter.cc) -- so a request such as
+     * GET /admin/subscriptions/ matches subscriptions/{1} with an empty id.
+     * Every routing parameter on an admin/operations route is either a UUID or
+     * a BIGSERIAL number, so anything else is a client asking for a resource
+     * that cannot exist: answer 404 instead of handing the value to PostgreSQL,
+     * which would fail the uuid cast and log an ERROR.
+     */
+    inline bool routableIdParams(const drogon::HttpRequestPtr &req) {
+        for (const auto &param : req->getRoutingParameters()) {
+            if (!utils::isUuid(param) && !utils::isDigits(param)) {
+                return false;
+            }
+        }
+        return true;
+    }
 
     /** ClientId/ClientSecret authentication, matching ThirdPartyController. */
     inline drogon::Task<AdminAuth> authenticateAdmin(drogon::HttpRequestPtr req) {
@@ -48,6 +67,13 @@ namespace data_support::magma {
                 utils::errorResponse(identity.errorMessage.empty() ? "Invalid API credentials"
                                                                    : identity.errorMessage).toJson());
             auth.error->setStatusCode(drogon::k401Unauthorized);
+            co_return auth;
+        }
+
+        if (!routableIdParams(req)) {
+            auth.error = drogon::HttpResponse::newHttpJsonResponse(
+                utils::errorResponse("Not found").toJson());
+            auth.error->setStatusCode(drogon::k404NotFound);
             co_return auth;
         }
 

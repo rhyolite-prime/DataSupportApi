@@ -1,4 +1,9 @@
 #include <drogon/drogon.h>
+
+#include <string>
+
+#include "utils/PathUtils.h"
+
 int main() {
 
     printf("Starting DataSupportApi...\n");
@@ -7,6 +12,22 @@ int main() {
     //Load config file
     //drogon::app().loadConfigFile("config.json");
     drogon::app().loadConfigFile("../config.json");
+
+    // Drogon turns "{1}" into ([^/]*) when it compiles a route, so a trailing
+    // slash ("/api/v1/magma/admin/subscriptions/") matches the item route with an
+    // empty id instead of the collection route. Collapse repeated slashes and drop
+    // a trailing one before routing, so "/x/" is the same resource as "/x".
+    drogon::app().registerPreRoutingAdvice(
+      [](const drogon::HttpRequestPtr &req,
+         drogon::AdviceCallback &&,
+         drogon::AdviceChainCallback &&chainCallback) {
+        const std::string path = req->path();
+        const std::string normalised = data_support::utils::normaliseRequestPath(path);
+        if (normalised != path) {
+          req->setPath(normalised);
+        }
+        chainCallback();
+      });
 
     drogon::app().registerPostHandlingAdvice(
       [](const drogon::HttpRequestPtr &req,

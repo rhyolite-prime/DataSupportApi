@@ -57,6 +57,7 @@ public:
     ADD_METHOD_TO(MagmaAdminController::unblockDevice, std::string(PREFIX) + "devices/unblock", Post, Options);
 
     // subscriptions and money
+    ADD_METHOD_TO(MagmaAdminController::listSubscriptions, std::string(PREFIX) + "subscriptions", Get, Options);
     ADD_METHOD_TO(MagmaAdminController::getSubscription, std::string(PREFIX) + "subscriptions/{1}", Get, Options);
     ADD_METHOD_TO(MagmaAdminController::extendSubscription, std::string(PREFIX) + "subscriptions/{1}/extend", Post, Options);
     ADD_METHOD_TO(MagmaAdminController::terminateSubscription, std::string(PREFIX) + "subscriptions/{1}/terminate", Post, Options);
@@ -116,6 +117,7 @@ public:
     Task<HttpResponsePtr> blockDevice(HttpRequestPtr req);
     Task<HttpResponsePtr> unblockDevice(HttpRequestPtr req);
 
+    Task<HttpResponsePtr> listSubscriptions(HttpRequestPtr req);
     Task<HttpResponsePtr> getSubscription(HttpRequestPtr req, std::string subscriptionId);
     Task<HttpResponsePtr> extendSubscription(HttpRequestPtr req, std::string subscriptionId);
     Task<HttpResponsePtr> terminateSubscription(HttpRequestPtr req, std::string subscriptionId);

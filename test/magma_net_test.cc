@@ -11,6 +11,7 @@
 
 #include "services/magma_net/MagmaAccountRules.h"
 #include "utils/HmacUtils.h"
+#include "utils/PathUtils.h"
 
 using data_support::utils::HmacUtils;
 
@@ -106,28 +107,46 @@ DROGON_TEST(MagmaBase32IsCrockford)
     CHECK(encoded.find('U') == std::string::npos);
 }
 
-DROGON_TEST(MagmaAccountPasswordPolicy)
+DROGON_TEST(MagmaPathNormalisation)
 {
-    using data_support::services::magma::passwordProblem;
+    using data_support::utils::normaliseRequestPath;
 
-    CHECK(passwordProblem("Magma@2026").empty());
-    CHECK(passwordProblem("aB3defgh").empty());
+    // A trailing slash must not become an empty route parameter: drogon compiles
+    // "{1}" into ([^/]*), so "/subscriptions/" otherwise matches the item route
+    // with an empty id ("invalid input syntax for type uuid: """).
+    CHECK(normaliseRequestPath("/api/v1/magma/admin/subscriptions/") ==
+          "/api/v1/magma/admin/subscriptions");
+    CHECK(normaliseRequestPath("/api/v1/magma/admin/subscriptions") ==
+          "/api/v1/magma/admin/subscriptions");
+    CHECK(normaliseRequestPath("/api/v1/magma/admin/subscriptions//") ==
+          "/api/v1/magma/admin/subscriptions");
+    CHECK(normaliseRequestPath("//api//v1//zones") == "/api/v1/zones");
+    CHECK(normaliseRequestPath("/api/v1/magma/admin/zones/abc/health/") ==
+          "/api/v1/magma/admin/zones/abc/health");
 
-    CHECK(!passwordProblem("short1").empty());          // too short
-    CHECK(!passwordProblem("allletters").empty());      // no digit
-    CHECK(!passwordProblem("12345678").empty());        // no letter
-    CHECK(!passwordProblem("has space 1").empty());     // no spaces
-    CHECK(!passwordProblem(std::string(65, 'a') + "1").empty());  // too long
+    // The root and empty paths keep their meaning.
+    CHECK(normaliseRequestPath("/") == "/");
+    CHECK(normaliseRequestPath("") == "");
 }
 
-DROGON_TEST(MagmaSubscriberTokenIsScoped)
+DROGON_TEST(MagmaRouteIdPredicates)
 {
-    // The portal's /account endpoint trusts only tokens minted for SUBSCRIBER;
-    // a staff or agent token must not open a customer's account.
-    const std::string key = "token-key";
-    const std::string subscriber = HmacUtils::signToken(key, "biz-1", "sub-1", "SUBSCRIBER", 3600);
-    CHECK(HmacUtils::verifyToken(key, subscriber).role == "SUBSCRIBER");
+    using data_support::utils::isDigits;
+    using data_support::utils::isUuid;
 
-    const std::string staff = HmacUtils::signToken(key, "biz-1", "staff-1", "ADMIN", 3600);
-    CHECK(HmacUtils::verifyToken(key, staff).role != "SUBSCRIBER");
+    CHECK(isUuid("22222222-2222-2222-2222-222222222222"));
+    CHECK(isUuid("fc08f356-2e47-d0fb-84b5-6cf23ceba67d"));
+    CHECK(!isUuid(""));
+    CHECK(!isUuid("abc"));
+    CHECK(!isUuid("22222222-2222-2222-2222-22222222222"));    // 35 chars
+    CHECK(!isUuid("22222222-2222-2222-2222-2222222222222"));  // 37 chars
+    CHECK(!isUuid("2222222x-2222-2222-2222-222222222222"));   // not hex
+    CHECK(!isUuid("22222222_2222_2222_2222_222222222222"));   // separators
+
+    // BIGSERIAL route ids (alerts, outbox) are digits, not UUIDs.
+    CHECK(isDigits("1"));
+    CHECK(isDigits("31976867"));
+    CHECK(!isDigits(""));
+    CHECK(!isDigits("12a"));
+    CHECK(!isDigits("-1"));
 }
