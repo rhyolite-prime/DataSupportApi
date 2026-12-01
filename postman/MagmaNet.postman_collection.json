@@ -1436,7 +1436,7 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/api/v1/magma/admin/plans",
+              "raw": "{{baseUrl}}/api/v1/magma/admin/plans?includeInactive=false&planType=VOLUME",
               "host": [
                 "{{baseUrl}}"
               ],
@@ -1453,10 +1453,16 @@
                   "value": "false",
                   "description": "",
                   "disabled": false
+                },
+                {
+                  "key": "planType",
+                  "value": "VOLUME",
+                  "description": "TIME | VOLUME | UNLIMITED (case-insensitive); comma separate for more than one, e.g. VOLUME,UNLIMITED. Omit to list every type.",
+                  "disabled": true
                 }
               ]
             },
-            "description": "Plan catalogue. Pass includeInactive=true to see deactivated plans.\n\nThe alias `/api/v1/magma/admin/get-internet-plans` maps to this same handler."
+            "description": "Plan catalogue. Pass includeInactive=true to see deactivated plans.\n\nplanType filters by plan type: VOLUME (data-capped bundles), UNLIMITED (time-based passes), or both as planType=VOLUME,UNLIMITED. Unknown types answer 400.\n\nThe alias `/api/v1/magma/admin/get-internet-plans` maps to this same handler."
           }
         },
         {

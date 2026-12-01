@@ -13,8 +13,10 @@
 #include "utils/HmacUtils.h"
 #include "utils/JsonUtils.h"
 #include "utils/PathUtils.h"
+#include "utils/QueryUtils.h"
 
 using data_support::utils::HmacUtils;
+using data_support::utils::QueryUtils;
 
 DROGON_TEST(MagmaVoucherCodeNormalisation)
 {
@@ -193,4 +195,42 @@ DROGON_TEST(MagmaResponseKeysAreCamelCase)
     CHECK(JsonUtils::toCamelCase("_id") == "id");
     CHECK(JsonUtils::toCamelCase("a__b") == "aB");
     CHECK(JsonUtils::toCamelCase("trail_") == "trail");
+}
+
+DROGON_TEST(MagmaPlanTypeFilterParsing)
+{
+    const std::vector<std::string> allowed{"TIME", "VOLUME", "UNLIMITED"};
+    std::vector<std::string> values;
+    std::string error;
+
+    // Absent or blank means "every plan type", not an error.
+    CHECK(QueryUtils::parseCsvEnum("", allowed, values, error, "planType"));
+    CHECK(values.empty());
+    CHECK(QueryUtils::parseCsvEnum("   ", allowed, values, error, "planType"));
+    CHECK(values.empty());
+    CHECK(QueryUtils::joinCsv(values).empty());
+
+    // One type, any case, surrounding spaces tolerated.
+    CHECK(QueryUtils::parseCsvEnum("VOLUME", allowed, values, error, "planType"));
+    CHECK(values.size() == 1 && values[0] == "VOLUME");
+    CHECK(QueryUtils::parseCsvEnum("unlimited", allowed, values, error, "planType"));
+    CHECK(values.size() == 1 && values[0] == "UNLIMITED");
+    CHECK(QueryUtils::parseCsvEnum(" Volume ", allowed, values, error, "planType"));
+    CHECK(values.size() == 1 && values[0] == "VOLUME");
+
+    // Several types, deduplicated, order preserved; this is the SQL payload.
+    CHECK(QueryUtils::parseCsvEnum("volume, UNLIMITED", allowed, values, error, "planType"));
+    CHECK(QueryUtils::joinCsv(values) == "VOLUME,UNLIMITED");
+    CHECK(QueryUtils::parseCsvEnum("VOLUME,volume,VOLUME", allowed, values, error, "planType"));
+    CHECK(values.size() == 1 && QueryUtils::joinCsv(values) == "VOLUME");
+    CHECK(QueryUtils::parseCsvEnum("VOLUME,,UNLIMITED,", allowed, values, error, "planType"));
+    CHECK(QueryUtils::joinCsv(values) == "VOLUME,UNLIMITED");
+
+    // Unknown types fail loudly so the endpoint can answer 400.
+    CHECK(!QueryUtils::parseCsvEnum("HYBRID", allowed, values, error, "planType"));
+    CHECK(error == "planType must be TIME, VOLUME or UNLIMITED (comma separated for more than one)");
+    CHECK(values.empty());
+    CHECK(!QueryUtils::parseCsvEnum("VOLUME,BOGUS", allowed, values, error, "planType"));
+    CHECK(values.empty());
+    CHECK(!QueryUtils::parseCsvEnum("VOLUME;UNLIMITED", allowed, values, error, "planType"));
 }
