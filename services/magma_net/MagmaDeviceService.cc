@@ -78,7 +78,7 @@ namespace data_support::services {
                 jsonString(body, "serialNumber"), jsonString(body, "macAddress"),
                 jsonString(body, "tunnelIp"), jsonString(body, "managementIp"),
                 jsonString(body, "restScheme", "http"),
-                static_cast<int>(jsonInt64(body, "restPort", 80)),
+                sqlInt(jsonInt64(body, "restPort", 80)),
                 apiUsername, magma::encryptSecret(apiPassword), magma::encryptSecret(radiusSecret));
 
             if (role == "GATEWAY") {
@@ -393,7 +393,7 @@ namespace data_support::services {
                         "UPDATE magma_devices SET status='ONLINE', last_seen_at=now(), cpu_load=$2, "
                         "free_memory_mb=$3, routeros_version=COALESCE(NULLIF($4,''), routeros_version), "
                         "updated_at=now() WHERE id=$1",
-                        deviceId, cpu, static_cast<int>(freeMemory / (1024 * 1024)), version);
+                        deviceId, sqlInt(cpu), sqlInt(freeMemory / (1024 * 1024)), version);
                     (void)uptime;
                     ++online;
                     if (previous != "ONLINE") {
@@ -475,9 +475,9 @@ namespace data_support::services {
                 "free_memory_mb=COALESCE(NULLIF($3,-1), free_memory_mb), "
                 "uptime_seconds=COALESCE(NULLIF($4,-1), uptime_seconds), updated_at=now() WHERE id=$1",
                 deviceId,
-                static_cast<int>(jsonInt64(body, "cpuLoad", -1)),
-                static_cast<int>(jsonInt64(body, "freeMemoryMb", -1)),
-                jsonInt64(body, "uptimeSeconds", -1));
+                sqlInt(jsonInt64(body, "cpuLoad", -1)),
+                sqlInt(jsonInt64(body, "freeMemoryMb", -1)),
+                sqlInt(jsonInt64(body, "uptimeSeconds", -1)));
             co_return okResponse("Heartbeat recorded", Json::Value(Json::objectValue));
         } catch (const std::exception &e) {
             LOG_ERROR << "[MagmaNet] heartbeat error: " << e.what();

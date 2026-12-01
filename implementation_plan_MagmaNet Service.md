@@ -1584,6 +1584,20 @@ the WireGuard tunnel), `utils/RadiusClient.{h,cc}` (RFC 5176 Disconnect/CoA with
 gateway configs, gateway + sector-AP RouterOS scripts, `portal/index.html` captive portal,
 `test/magma_net_test.cc` (voucher normalisation/hash/token/hex/base32 tests).
 
+### SQL parameter binding (fixed after the first runtime pass)
+
+Drogon sends C++ arithmetic types to PostgreSQL as **binary** values with the C++ type's width
+(`SqlBinder.h`: `lengths_.push_back(sizeof(T)); formats_.push_back(1);`), while PostgreSQL types
+each parameter from the query — `LIMIT`/`OFFSET` are `bigint`, `$n * interval '1 day'` is
+`float8`, `cpu_load` is `smallint`. A 4-byte `int` in any of those positions aborts the Bind with
+`insufficient data left in message` (`CONTEXT: unnamed portal parameter $n`).
+
+Every numeric parameter therefore goes through `utils::sqlInt(...)`, which binds the number as
+text (format 0) so the server parses it into whatever type it inferred. `std::string` and `bool`
+need no wrapping; `double` is already converted to text by Drogon. This covers all 29 pagination,
+report-window, plan/subscription, device and voucher statements. Full rationale, the reproduction
+matrix and the rule for new code: `MagmaNet_Roadmap.md` §10.5.
+
 ### Known gates before production
 1. Build in CI or locally with Drogon installed — this sandbox has no Drogon/PostgreSQL headers, so
    the C++ was reviewed by inspection only.

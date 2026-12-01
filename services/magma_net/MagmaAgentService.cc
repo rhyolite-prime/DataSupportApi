@@ -161,7 +161,7 @@ namespace data_support::services {
                 "(SELECT COUNT(*) FROM magma_vouchers v WHERE v.agent_id=a.id AND v.status='ASSIGNED') AS stock_available "
                 "FROM magma_agents a WHERE a.business_id=$1 AND ($2='' OR a.status=$2) "
                 "ORDER BY a.created_at DESC LIMIT $3 OFFSET $4",
-                businessId, status, pageSize, (pageNo - 1) * pageSize);
+                businessId, status, sqlInt(pageSize), sqlInt((pageNo - 1) * pageSize));
             co_return okResponse("Agents", rowsToJson(rows));
         } catch (const std::exception &e) {
             LOG_ERROR << "[MagmaNet] listAgents error: " << e.what();
@@ -340,7 +340,7 @@ namespace data_support::services {
                 "SELECT id, entry_type, amount, balance_after, reference, description, created_at "
                 "FROM magma_agent_ledger WHERE agent_id=$1 AND business_id=$2 "
                 "ORDER BY created_at DESC LIMIT $3 OFFSET $4",
-                agentId, businessId, pageSize, (pageNo - 1) * pageSize);
+                agentId, businessId, sqlInt(pageSize), sqlInt((pageNo - 1) * pageSize));
             co_return okResponse("Agent transactions", rowsToJson(rows));
         } catch (const std::exception &e) {
             LOG_ERROR << "[MagmaNet] getAgentTransactions error: " << e.what();

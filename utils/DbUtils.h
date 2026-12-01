@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdint>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -133,6 +134,37 @@ namespace data_support::utils {
         std::transform(value.begin(), value.end(), value.begin(),
                        [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
         return value;
+    }
+
+    /**
+     * Bind an integer SQL parameter as text.
+     *
+     * Drogon sends arithmetic types in PostgreSQL's *binary* format using the
+     * C++ type's width:
+     *
+     *   orm_lib/inc/drogon/orm/SqlBinder.h (the generic operator<<)
+     *     parameters_.push_back((char *)obj.get());
+     *     lengths_.push_back(sizeof(T));   // 4 for `int`
+     *     formats_.push_back(1);           // binary
+     *
+     * PostgreSQL infers a parameter's type from the query, and its binary
+     * receive functions demand the exact width of that inferred type:
+     *
+     *   LIMIT $3 / OFFSET $4            -> bigint   (8 bytes; int4recv is not used)
+     *   ($3 * interval '1 second')      -> float8   (8 bytes)
+     *   a smallint column               -> int2     (2 bytes)
+     *
+     * A C++ `int` is 4 bytes, so int8recv/float8recv read past the payload and
+     * the server aborts the Bind with "insufficient data left in message"
+     * (context: "unnamed portal parameter $3"). Strings are bound as text
+     * (format 0) and parsed into whatever type the server inferred, so numbers
+     * that are not known to match the column width exactly travel as text.
+     *
+     * Use this for every integer parameter: it is correct regardless of the
+     * column's or expression's inferred type.
+     */
+    inline std::string sqlInt(int64_t value) {
+        return std::to_string(value);
     }
 
     inline std::string trimCopy(const std::string &value) {
