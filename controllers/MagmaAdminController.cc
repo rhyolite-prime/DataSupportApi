@@ -110,8 +110,11 @@ Task<HttpResponsePtr> MagmaAdminController::zonePnl(HttpRequestPtr req, std::str
 Task<HttpResponsePtr> MagmaAdminController::listPlans(HttpRequestPtr req) {
     const auto auth = co_await authenticateAdmin(req);
     if (!auth.ok) co_return auth.error;
-    co_return toResponse(co_await magmaService().plans().listDataPlans(
-        auth.businessId, queryValue(req, "includeInactive") == "true"));
+    auto result = co_await magmaService().plans().listDataPlans(
+        auth.businessId,
+        queryValue(req, "includeInactive") == "true",
+        queryValue(req, "planType"));
+    co_return toResponse(result, result.success ? k200OK : k400BadRequest);
 }
 
 Task<HttpResponsePtr> MagmaAdminController::createPlan(HttpRequestPtr req) {
