@@ -11,6 +11,7 @@
 
 #include "services/magma_net/MagmaAccountRules.h"
 #include "utils/HmacUtils.h"
+#include "utils/JsonUtils.h"
 #include "utils/PathUtils.h"
 
 using data_support::utils::HmacUtils;
@@ -149,4 +150,47 @@ DROGON_TEST(MagmaRouteIdPredicates)
     CHECK(!isDigits(""));
     CHECK(!isDigits("12a"));
     CHECK(!isDigits("-1"));
+}
+
+DROGON_TEST(MagmaResponseKeysAreCamelCase)
+{
+    using data_support::utils::JsonUtils;
+
+    // A row the way jsonRow() hands it over: column names, string values.
+    Json::Value row(Json::objectValue);
+    row["zone_code"] = "Z-TEST";
+    row["created_at"] = "2026-12-01T00:00:00Z";
+    row["status"] = "LIVE";
+    row["upstream_down_mbps"] = "25.00";
+    Json::Value counts(Json::objectValue);
+    counts["active_sessions"] = "3";
+    row["counts"] = counts;
+
+    const Json::Value converted = JsonUtils::convertKeysToCamelCaseDeep(row);
+    CHECK(converted.isMember("zoneCode"));
+    CHECK(!converted.isMember("zone_code"));
+    CHECK(converted["zoneCode"].asString() == "Z-TEST");
+    CHECK(converted["createdAt"].asString() == "2026-12-01T00:00:00Z");
+    CHECK(converted["upstreamDownMbps"].asString() == "25.00");
+    CHECK(converted["status"].asString() == "LIVE");          // single word unchanged
+    CHECK(converted["counts"]["activeSessions"].asString() == "3");
+
+    // JSON held as *text* (provider callbacks, plan snapshots) keeps its keys.
+    Json::Value opaque(Json::objectValue);
+    opaque["raw_callback"] = "{\"plan_id\":\"p1\"}";
+    const Json::Value opaqueConverted = JsonUtils::convertKeysToCamelCaseDeep(opaque);
+    CHECK(opaqueConverted["rawCallback"].asString() == "{\"plan_id\":\"p1\"}");
+
+    // Arrays of rows survive the walk.
+    Json::Value rows(Json::arrayValue);
+    rows.append(converted);
+    CHECK(JsonUtils::convertKeysToCamelCaseDeep(rows).size() == 1);
+
+    // toCamelCase itself.
+    CHECK(JsonUtils::toCamelCase("plan_code") == "planCode");
+    CHECK(JsonUtils::toCamelCase("radius_secret_ciphertext") == "radiusSecretCiphertext");
+    CHECK(JsonUtils::toCamelCase("id") == "id");
+    CHECK(JsonUtils::toCamelCase("_id") == "id");
+    CHECK(JsonUtils::toCamelCase("a__b") == "aB");
+    CHECK(JsonUtils::toCamelCase("trail_") == "trail");
 }

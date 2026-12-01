@@ -13,6 +13,7 @@
 #include "dto/BaseApiResponse.h"
 #include "plugins/DataSupportServicePlugin.h"
 #include "utils/DbUtils.h"
+#include "utils/JsonUtils.h"
 #include "utils/PathUtils.h"
 
 namespace data_support::magma {
@@ -82,9 +83,17 @@ namespace data_support::magma {
         co_return auth;
     }
 
+    /**
+     * Every Magma endpoint answers in camelCase. Database columns and the
+     * hand-built keys inside the services stay snake_case -- do not rename them,
+     * they are also read back as row keys -- and the translation happens here,
+     * once, on the way out so no endpoint can forget it.
+     */
     inline drogon::HttpResponsePtr toResponse(const dto::BaseApiResponse &response,
                                               drogon::HttpStatusCode status = drogon::k200OK) {
-        auto resp = drogon::HttpResponse::newHttpJsonResponse(response.toJson());
+        Json::Value payload = response.toJson();
+        payload["result"] = utils::JsonUtils::convertKeysToCamelCaseDeep(response.result);
+        auto resp = drogon::HttpResponse::newHttpJsonResponse(payload);
         resp->setStatusCode(status);
         return resp;
     }

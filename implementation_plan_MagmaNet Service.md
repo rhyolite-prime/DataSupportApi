@@ -1052,6 +1052,15 @@ same bcrypt storage, same regex to distinguish phone vs email.
 Prefix everything under `/api/v1/magma/`. Keep the existing `ThirdPartyController` untouched; adding
 50 WAEC-style methods there would make an already-large controller unmaintainable.
 
+**Wire format.** Every Magma response is camelCase JSON (`zoneCode`, `createdAt`,
+`remainingMb`), matching the request bodies and the MyNet front-end types. The
+translation happens once, in `magma::toResponse`: services keep using database
+column names internally (they are also read back as row keys) and
+`JsonUtils::convertKeysToCamelCaseDeep` renames the outgoing keys. The envelope
+(`success`, `message`, `result`, `error`, `targetUrl`) was already camelCase, and
+JSON *text* columns — provider callbacks, plan snapshots, outbox payloads — are
+emitted as strings, so their provider-side keys are untouched.
+
 ### 7.1 `MagmaPortalController` — public, pre-auth
 
 No API key (the customer has none). Protected by HMAC signature + per-IP/MAC rate limits + CORS
