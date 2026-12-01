@@ -424,7 +424,7 @@
           ]
         },
         {
-          "name": "Agent PIN reset \u2014 request OTP",
+          "name": "Agent PIN reset — request OTP",
           "request": {
             "method": "POST",
             "header": [
@@ -476,7 +476,7 @@
           }
         },
         {
-          "name": "Agent PIN reset \u2014 confirm",
+          "name": "Agent PIN reset — confirm",
           "request": {
             "method": "POST",
             "header": [
@@ -524,6 +524,336 @@
               }
             },
             "description": "Completes the reset with the OTP from the SMS."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Portal - subscriber accounts",
+      "item": [
+        {
+          "name": "Request password code (SMS OTP)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/magma/portal/auth/password/request",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "magma",
+                "portal",
+                "auth",
+                "password",
+                "request"
+              ],
+              "query": [
+                {
+                  "key": "business",
+                  "value": "{{businessId}}"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"msisdn\": \"0244123456\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Sends a 6-digit code over SMS. The response is identical whether or not the number has an account (no enumeration). Codes live 5 minutes."
+          }
+        },
+        {
+          "name": "Set / reset password (OTP)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/magma/portal/auth/password",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "magma",
+                "portal",
+                "auth",
+                "password"
+              ],
+              "query": [
+                {
+                  "key": "business",
+                  "value": "{{businessId}}"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"msisdn\": \"0244123456\",\n  \"otp\": \"123456\",\n  \"password\": \"Magma@2026\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Verifies the code, stores a bcrypt hash and projects it into radius.radcheck as Crypt-Password for the MSISDN. Returns a token too."
+          }
+        },
+        {
+          "name": "Account login (MSISDN + password)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/magma/portal/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "magma",
+                "portal",
+                "auth",
+                "login"
+              ],
+              "query": [
+                {
+                  "key": "business",
+                  "value": "{{businessId}}",
+                  "description": "Tenant UUID"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"msisdn\": \"0244123456\",\n  \"password\": \"Magma@2026\",\n  \"zoneCode\": \"{{zoneCode}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Signs a subscriber in with their phone number and the password they chose. When mac + ip are supplied the gateway also logs the device in (needs login-by=http-pap). Saves `subscriberToken` from the response."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "if (body.success && body.result && body.result.token) {",
+                  "    pm.collectionVariables.set('subscriberToken', body.result.token);",
+                  "    pm.collectionVariables.set('subscriberId', body.result.subscriberId);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "My account (bundles, balance, debits)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{subscriberToken}}",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/magma/portal/account",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "magma",
+                "portal",
+                "account"
+              ]
+            },
+            "description": "Bearer token from login. Shows the bundle in force, the shared volume pool (-1 while unlimited runs), expiry, every stacked bundle and the last 20 debits."
+          }
+        },
+        {
+          "name": "Admin - subscriber account",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "ClientId",
+                "value": "{{clientId}}",
+                "type": "text"
+              },
+              {
+                "key": "ClientSecret",
+                "value": "{{clientSecret}}",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/magma/admin/subscribers/{{subscriberId}}/account",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "magma",
+                "admin",
+                "subscribers",
+                "{{subscriberId}}",
+                "account"
+              ]
+            },
+            "description": "Support view of the same payload: what the customer sees, what is queued and what was debited."
+          }
+        },
+        {
+          "name": "Admin - credit a bundle",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "ClientId",
+                "value": "{{clientId}}",
+                "type": "text"
+              },
+              {
+                "key": "ClientSecret",
+                "value": "{{clientSecret}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/magma/admin/subscribers/{{subscriberId}}/bundles",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "magma",
+                "admin",
+                "subscribers",
+                "{{subscriberId}}",
+                "bundles"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"planId\": \"{{planId}}\",\n  \"note\": \"Compensation for the Kaneshie outage\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Adds a bundle without a payment. It activates immediately when nothing is in force, otherwise it queues behind the running bundle (FIFO)."
+          }
+        },
+        {
+          "name": "Admin - re-project credential",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "ClientId",
+                "value": "{{clientId}}",
+                "type": "text"
+              },
+              {
+                "key": "ClientSecret",
+                "value": "{{clientSecret}}",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/magma/admin/subscribers/{{subscriberId}}/credential/refresh",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "magma",
+                "admin",
+                "subscribers",
+                "{{subscriberId}}",
+                "credential",
+                "refresh"
+              ]
+            },
+            "description": "Rebuilds the MSISDN credential from the bundle in force and CoAs the new rate into live sessions (no disconnect). Use after a manual SQL fix."
           }
         }
       ]
@@ -754,7 +1084,7 @@
                 }
               }
             },
-            "description": "Creates a coverage zone (one gateway/NAS plus N bridged APs). `upstreamIsCgnat` should stay true for consumer MTN/Telecel fibre \u2014 RADIUS then arrives over the WireGuard tunnel rather than inbound on a public IP."
+            "description": "Creates a coverage zone (one gateway/NAS plus N bridged APs). `upstreamIsCgnat` should stay true for consumer MTN/Telecel fibre — RADIUS then arrives over the WireGuard tunnel rather than inbound on a public IP."
           },
           "event": [
             {
@@ -2651,7 +2981,7 @@
                 }
               }
             },
-            "description": "Enrols a gateway or AP. Role is GATEWAY or AP; only gateways are NAS clients. The response returns the generated `apiPassword` and `radiusSecret` ONCE \u2014 paste them into the RouterOS bootstrap script. Ciphertext columns are omitted from the response."
+            "description": "Enrols a gateway or AP. Role is GATEWAY or AP; only gateways are NAS clients. The response returns the generated `apiPassword` and `radiusSecret` ONCE — paste them into the RouterOS bootstrap script. Ciphertext columns are omitted from the response."
           },
           "event": [
             {
@@ -5844,6 +6174,11 @@
       "key": "mac",
       "value": "DC:A6:32:11:22:33",
       "type": "string"
+    },
+    {
+      "key": "subscriberToken",
+      "value": "",
+      "description": "Filled by 'Account login (MSISDN + password)'"
     }
   ]
 }

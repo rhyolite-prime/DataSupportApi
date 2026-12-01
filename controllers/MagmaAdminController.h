@@ -47,6 +47,9 @@ public:
     ADD_METHOD_TO(MagmaAdminController::subscriberUsage, std::string(PREFIX) + "subscribers/{1}/usage", Get, Options);
     ADD_METHOD_TO(MagmaAdminController::subscriberSessions, std::string(PREFIX) + "subscribers/{1}/sessions", Get, Options);
     ADD_METHOD_TO(MagmaAdminController::subscriberDevices, std::string(PREFIX) + "subscribers/{1}/devices", Get, Options);
+    ADD_METHOD_TO(MagmaAdminController::subscriberAccount, std::string(PREFIX) + "subscribers/{1}/account", Get, Options);
+    ADD_METHOD_TO(MagmaAdminController::creditSubscriberBundle, std::string(PREFIX) + "subscribers/{1}/bundles", Post, Options);
+    ADD_METHOD_TO(MagmaAdminController::refreshSubscriberCredential, std::string(PREFIX) + "subscribers/{1}/credential/refresh", Post, Options);
     ADD_METHOD_TO(MagmaAdminController::suspendSubscriber, std::string(PREFIX) + "subscribers/{1}/suspend", Post, Options);
     ADD_METHOD_TO(MagmaAdminController::resumeSubscriber, std::string(PREFIX) + "subscribers/{1}/resume", Post, Options);
     ADD_METHOD_TO(MagmaAdminController::churnSubscriber, std::string(PREFIX) + "subscribers/{1}/churn", Post, Options);
@@ -105,6 +108,9 @@ public:
     Task<HttpResponsePtr> subscriberUsage(HttpRequestPtr req, std::string subscriberId);
     Task<HttpResponsePtr> subscriberSessions(HttpRequestPtr req, std::string subscriberId);
     Task<HttpResponsePtr> subscriberDevices(HttpRequestPtr req, std::string subscriberId);
+    Task<HttpResponsePtr> subscriberAccount(HttpRequestPtr req, std::string subscriberId);
+    Task<HttpResponsePtr> creditSubscriberBundle(HttpRequestPtr req, std::string subscriberId);
+    Task<HttpResponsePtr> refreshSubscriberCredential(HttpRequestPtr req, std::string subscriberId);
     Task<HttpResponsePtr> suspendSubscriber(HttpRequestPtr req, std::string subscriberId);
     Task<HttpResponsePtr> resumeSubscriber(HttpRequestPtr req, std::string subscriberId);
     Task<HttpResponsePtr> churnSubscriber(HttpRequestPtr req, std::string subscriberId);

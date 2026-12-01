@@ -211,6 +211,31 @@ Task<HttpResponsePtr> MagmaAdminController::subscriberDevices(HttpRequestPtr req
     co_return toResponse(co_await magmaService().subscribers().listClientDevices(auth.businessId, subscriberId));
 }
 
+Task<HttpResponsePtr> MagmaAdminController::subscriberAccount(HttpRequestPtr req, std::string subscriberId) {
+    const auto auth = co_await authenticateAdmin(req);
+    if (!auth.ok) co_return auth.error;
+    const auto result = co_await magmaService().accounts().getAccount(auth.businessId, subscriberId);
+    co_return toResponse(result, result.success ? k200OK : k404NotFound);
+}
+
+Task<HttpResponsePtr> MagmaAdminController::creditSubscriberBundle(HttpRequestPtr req, std::string subscriberId) {
+    const auto auth = co_await authenticateAdmin(req);
+    if (!auth.ok) co_return auth.error;
+    const auto json = req->getJsonObject();
+    if (!json) co_return jsonGuard();
+    const auto result = co_await magmaService().accounts().creditBundle(
+        auth.businessId, subscriberId, *json);
+    co_return toResponse(result, result.success ? k201Created : k400BadRequest);
+}
+
+Task<HttpResponsePtr> MagmaAdminController::refreshSubscriberCredential(HttpRequestPtr req,
+                                                                       std::string subscriberId) {
+    const auto auth = co_await authenticateAdmin(req);
+    if (!auth.ok) co_return auth.error;
+    const auto result = co_await magmaService().radius().refreshAccount(auth.businessId, subscriberId);
+    co_return toResponse(result, result.success ? k200OK : k400BadRequest);
+}
+
 Task<HttpResponsePtr> MagmaAdminController::suspendSubscriber(HttpRequestPtr req, std::string subscriberId) {
     const auto auth = co_await authenticateAdmin(req);
     if (!auth.ok) co_return auth.error;

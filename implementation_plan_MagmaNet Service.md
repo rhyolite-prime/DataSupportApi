@@ -1607,3 +1607,64 @@ matrix and the rule for new code: `MagmaNet_Roadmap.md` §10.5.
    with `radius.nas`.
 5. Confirm the deployed AP SKU — `mANTBox ax 15s` (complete base station, 18–28 V passive PoE) versus a
    bare `mANT 15s` antenna plus a separate radio.
+
+## 22. Subscriber accounts — MSISDN + password, and bundle credit (delivered)
+
+Vouchers are no longer the only way to get online. A subscriber is an account
+keyed on their MSISDN: they choose a password, purchases stack as bundles, and
+the RADIUS projection follows whichever bundle is in force.
+
+### 22.1 Data model (`migrations/0005_subscriber_accounts.sql`)
+
+| Change | Why |
+| --- | --- |
+| `magma_subscribers` + `password_hash`, `password_set_at`, `failed_logins`, `locked_until`, `otp_hash`, `otp_expires_at`, `otp_attempts` | Self-service credential, lockout and SMS OTP reset in one row |
+| `UNIQUE (business_id, msisdn) WHERE msisdn IS NOT NULL` | One account per number; also closes the `ensureSubscriber` SELECT-then-INSERT race (`ON CONFLICT DO NOTHING` now) |
+| `magma_subscriptions` + `remaining_mb`, `queue_position`; status `CHECK` gains `QUEUED` | Stacked bundles and a live balance per bundle |
+| `magma_usage_debits` (`UNIQUE (session_id, subscription_id)`) | Audit trail: which session consumed which bundle, refreshable in place |
+
+Additive only; the unique index will fail loudly on pre-existing duplicates, and
+the migration documents the query that finds them first.
+
+### 22.2 Policy (as agreed with the operator)
+
+* **Login works both ways** — RADIUS gets `Crypt-Password` (bcrypt) for the
+  MSISDN so the RouterOS login page, PPPoE and the portal all use one credential;
+  the portal also logs the device in server-side after a successful sign-in.
+  Requires PAP (`login-by=http-pap`), because CHAP cannot verify a bcrypt hash.
+* **Consumption is FIFO** — the oldest ACTIVE volume bundle is debited first.
+* **Unlimited wins** — while an unlimited package runs, volume bundles are paused
+  untouched (no `Mikrotik-Total-Limit` is emitted) and resume at expiry.
+* **N devices share one pool** — `Simultaneous-Use ::= plan.device_limit`; every
+  session debits the same balance.
+
+### 22.3 Code
+
+| File | Role |
+| --- | --- |
+| `services/magma_net/MagmaAccountRules.h` | Header-only rules: password policy, bundle in force (unlimited first, then FIFO), shared pool total, `activateNextBundle` (a queued bundle's clock starts when promoted), bundle list |
+| `services/magma_net/MagmaAccountService.{h,cc}` | SMS OTP request, password set (bcrypt + immediate projection), login with lockout, account read, support credit |
+| `MagmaRadiusService` | `projectAccount`, `removeAccount`, `refreshAccount` (re-project + CoA rate change, no disconnect); `syncUsage` attributes msisdn sessions via the NAS's tenant, writes debits and refreshes `remaining_mb`; `enforceLimits` hands over to the next queued bundle instead of cutting the customer off, and self-heals stranded queues |
+| `MagmaBillingService` | `createPaidSubscription` creates an account bundle: ACTIVE when nothing is in force, otherwise QUEUED; `loginClient` reads the credential of the bundle in force |
+| `MagmaSubscriberService` | `ensureSubscriber` is race-safe; suspend/churn remove the account credential, resume re-projects it |
+| `MagmaPortalController` | `auth/password/request`, `auth/password`, `auth/login`, `account` (Bearer token, role `SUBSCRIBER`) |
+| `MagmaAdminController` | `subscribers/{id}/account`, `subscribers/{id}/bundles` (credit), `subscribers/{id}/credential/refresh` |
+| `portal/index.html` | Third tab: sign in, first-time/forgot-password flow, account view |
+| `seeds/magma_demo_data.sql` | Four subscribers with the demo password, MSISDN credentials, a queued bundle and a debit row |
+
+### 22.4 Deliberate limitations
+
+* A single session that straddles a bundle switch keeps its original attribution
+  until it reconnects; the next session picks up the new bundle. The debit ledger
+  therefore never double-counts a session.
+* Password hashes are bcrypt cost 8 (≈30 ms) — chosen so a hotspot login storm
+  does not saturate the API; raise it once the API runs on dedicated hardware.
+* Support cannot set a password for a customer; resets go through the SMS OTP.
+
+### 22.5 Verified locally
+
+Migrations `0001` + `0002` + `0005` and the demo seed were applied to a real
+PostgreSQL 16 instance (pgcrypto stubbed locally), and the new statements were
+exercised: bundle insert, promotion CTE, account session attribution, debit
+upsert idempotency, balance roll-up, offenders query, and "unlimited wins"
+ordering. CI still has to build the C++ (no Drogon in this sandbox).

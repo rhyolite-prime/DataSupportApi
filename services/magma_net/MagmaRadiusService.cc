@@ -4,8 +4,10 @@
 
 #include "MagmaRadiusService.h"
 
+#include <algorithm>
 #include <regex>
 
+#include "MagmaAccountRules.h"
 #include "MagmaSettings.h"
 #include "MagmaSupport.h"
 #include "utils/DbUtils.h"
@@ -247,6 +249,229 @@ namespace data_support::services {
         }
     }
 
+    Task<dto::BaseApiResponse> MagmaRadiusService::projectAccount(
+        const std::string &businessId, const std::string &subscriberId) {
+        const std::string schema = radiusSchema();
+        try {
+            auto db = app().getDbClient();
+            auto rows = co_await db->execSqlCoro(
+                "SELECT id, msisdn, password_hash, status FROM magma_subscribers "
+                "WHERE id=$1 AND business_id=$2", subscriberId, businessId);
+            if (rows.empty()) {
+                co_return errorResponse("Subscriber not found");
+            }
+            if (rows[0]["msisdn"].isNull()) {
+                co_return okResponse("Subscriber has no MSISDN; nothing to project");
+            }
+            const std::string username = rows[0]["msisdn"].as<std::string>();
+
+            // Idempotent: drop whatever the account had, then rebuild.
+            co_await db->execSqlCoro("DELETE FROM " + schema + ".radcheck WHERE username=$1", username);
+            co_await db->execSqlCoro("DELETE FROM " + schema + ".radreply WHERE username=$1", username);
+            co_await db->execSqlCoro("DELETE FROM " + schema + ".radusergroup WHERE username=$1", username);
+
+            if (rows[0]["password_hash"].isNull() ||
+                rows[0]["status"].as<std::string>() != "ACTIVE") {
+                co_return okResponse("No usable account credential; RADIUS rows cleared");
+            }
+
+            const auto bundle = co_await magma::loadBundleInForce(subscriberId);
+            if (!bundle.valid) {
+                // No bundle in force: the password still exists (they can sign in
+                // to the portal) but the hotspot has nothing to authorise.
+                Json::Value cleared;
+                cleared["username"] = username;
+                cleared["authorised"] = false;
+                co_return okResponse("No bundle in force; RADIUS rows cleared", cleared);
+            }
+
+            int downKbps = bundle.downKbps;
+            int upKbps = bundle.upKbps;
+            if (bundle.unlimited && bundle.throttled && bundle.throttleDownKbps > 0) {
+                downKbps = bundle.throttleDownKbps;
+                upKbps = bundle.throttleUpKbps > 0 ? bundle.throttleUpKbps : downKbps;
+            }
+
+            // Session-Timeout bounds a single login; the account stays live across
+            // reconnects until the bundle's own clock runs out.
+            int64_t sessionTimeout = 86400;
+            if (bundle.planType == "TIME" && bundle.purchasedMinutes > 0) {
+                const int64_t remainingSeconds = bundle.purchasedMinutes * 60 - bundle.usedSeconds;
+                if (remainingSeconds > 0) {
+                    sessionTimeout = remainingSeconds;
+                }
+            }
+            if (bundle.expiring && bundle.secondsToExpiry > 0 && bundle.secondsToExpiry < sessionTimeout) {
+                sessionTimeout = bundle.secondsToExpiry;
+            }
+            if (sessionTimeout > 86400) sessionTimeout = 86400;
+            if (sessionTimeout < 60) sessionTimeout = 60;
+
+            const int64_t poolMb = co_await magma::totalRemainingMb(subscriberId);
+            const int64_t poolBytes = poolMb * 1048576;
+            const int deviceLimit = std::max(1, bundle.deviceLimit);
+
+            // PAP: the password travels as a bcrypt hash so FreeRADIUS can verify
+            // it with crypt(3) and the same credential works for PPPoE and hotspot.
+            co_await db->execSqlCoro(
+                "INSERT INTO " + schema + ".radcheck (username, attribute, op, value) "
+                "VALUES ($1,'Crypt-Password',':=',$2)",
+                username, rows[0]["password_hash"].as<std::string>());
+            // N devices share one pool: the plan's device limit caps concurrency,
+            // every session debits the same balance.
+            co_await db->execSqlCoro(
+                "INSERT INTO " + schema + ".radcheck (username, attribute, op, value) "
+                "VALUES ($1,'Simultaneous-Use',':=',$2)",
+                username, std::to_string(deviceLimit));
+
+            auto addReply = [&db, &schema, &username](const std::string &attribute,
+                                                       const std::string &value) -> drogon::Task<> {
+                co_await db->execSqlCoro(
+                    "INSERT INTO " + schema + ".radreply (username, attribute, op, value) "
+                    "VALUES ($1,$2,'=',$3)", username, attribute, value);
+                co_return;
+            };
+
+            const std::string rate = rateLimitExpression(downKbps, upKbps);
+            if (downKbps > 0) {
+                co_await addReply("Mikrotik-Rate-Limit", rate);
+            }
+            co_await addReply("Session-Timeout", std::to_string(sessionTimeout));
+            co_await addReply("Idle-Timeout", "1800");
+            co_await addReply("Acct-Interim-Interval", "60");
+            // The volume cap is the account's shared pool. While an unlimited
+            // package runs, volume bundles are paused and must not cap anything.
+            if (!bundle.unlimited && bundle.planType == "VOLUME" && poolBytes > 0) {
+                co_await addReply("Mikrotik-Total-Limit",
+                                  std::to_string(poolBytes % 4294967296LL));
+                co_await addReply("Mikrotik-Total-Limit-Gigawords",
+                                  std::to_string(poolBytes / 4294967296LL));
+            }
+
+            Json::Value result;
+            result["username"] = username;
+            result["authorised"] = true;
+            result["plan_type"] = bundle.planType;
+            result["rate_limit"] = rate;
+            result["session_timeout"] = sessionTimeout;
+            result["remaining_mb"] = bundle.unlimited ? -1 : poolMb;
+            result["device_limit"] = deviceLimit;
+            result["subscription_id"] = bundle.subscriptionId;
+            co_return okResponse("Account RADIUS credential projected", result);
+        } catch (const std::exception &e) {
+            LOG_ERROR << "[MagmaNet] projectAccount error: " << e.what();
+            co_return errorResponse("Unable to project the account into RADIUS");
+        }
+    }
+
+    Task<dto::BaseApiResponse> MagmaRadiusService::removeAccount(
+        const std::string &businessId, const std::string &subscriberId) {
+        const std::string schema = radiusSchema();
+        try {
+            auto db = app().getDbClient();
+            auto rows = co_await db->execSqlCoro(
+                "SELECT msisdn FROM magma_subscribers WHERE id=$1 AND business_id=$2",
+                subscriberId, businessId);
+            if (rows.empty() || rows[0]["msisdn"].isNull()) {
+                co_return okResponse("Nothing to remove");
+            }
+            const std::string username = rows[0]["msisdn"].as<std::string>();
+            co_await db->execSqlCoro("DELETE FROM " + schema + ".radcheck WHERE username=$1", username);
+            co_await db->execSqlCoro("DELETE FROM " + schema + ".radreply WHERE username=$1", username);
+            co_await db->execSqlCoro("DELETE FROM " + schema + ".radusergroup WHERE username=$1", username);
+
+            const auto targets = co_await coaTargetsFor(username);
+            disconnectAsync(targets);
+
+            Json::Value result;
+            result["username"] = username;
+            result["sessions_disconnected"] = static_cast<int>(targets.size());
+            co_return okResponse("Account credential removed", result);
+        } catch (const std::exception &e) {
+            LOG_ERROR << "[MagmaNet] removeAccount error: " << e.what();
+            co_return errorResponse("Unable to remove the account credential");
+        }
+    }
+
+    Task<dto::BaseApiResponse> MagmaRadiusService::refreshAccount(
+        const std::string &businessId, const std::string &subscriberId) {
+        const std::string schema = radiusSchema();
+        auto projected = co_await projectAccount(businessId, subscriberId);
+        if (!projected.success) {
+            co_return projected;
+        }
+        try {
+            auto db = app().getDbClient();
+            auto rows = co_await db->execSqlCoro(
+                "SELECT msisdn FROM magma_subscribers WHERE id=$1 AND business_id=$2",
+                subscriberId, businessId);
+            if (rows.empty() || rows[0]["msisdn"].isNull()) {
+                co_return projected;
+            }
+            const std::string username = rows[0]["msisdn"].as<std::string>();
+            const auto bundle = co_await magma::loadBundleInForce(subscriberId);
+            if (!bundle.valid) {
+                // Nothing in force: end the sessions rather than leave them unlimited.
+                const auto targets = co_await coaTargetsFor(username);
+                disconnectAsync(targets);
+                Json::Value result;
+                result["username"] = username;
+                result["disconnected"] = static_cast<int>(targets.size());
+                co_return okResponse("No bundle in force; sessions disconnected", result);
+            }
+
+            // The per-bundle device credential (`mg:…` + secret) is what the portal
+            // uses to log a device in right after a purchase, before the customer
+            // has typed a password. Exactly one may exist: the bundle in force.
+            co_await db->execSqlCoro(
+                "DELETE FROM " + schema + ".radcheck WHERE username IN "
+                "(SELECT radius_username FROM magma_subscriptions "
+                " WHERE subscriber_id=$1 AND id <> $2)", subscriberId, bundle.subscriptionId);
+            co_await db->execSqlCoro(
+                "DELETE FROM " + schema + ".radreply WHERE username IN "
+                "(SELECT radius_username FROM magma_subscriptions "
+                " WHERE subscriber_id=$1 AND id <> $2)", subscriberId, bundle.subscriptionId);
+            co_await db->execSqlCoro(
+                "DELETE FROM " + schema + ".radusergroup WHERE username IN "
+                "(SELECT radius_username FROM magma_subscriptions "
+                " WHERE subscriber_id=$1 AND id <> $2)", subscriberId, bundle.subscriptionId);
+            auto deviceCredential = co_await projectSubscription(businessId, bundle.subscriptionId);
+            if (!deviceCredential.success) {
+                LOG_WARN << "[MagmaNet] device credential projection failed for subscription "
+                         << bundle.subscriptionId;
+            }
+
+            int downKbps = bundle.downKbps;
+            int upKbps = bundle.upKbps;
+            if (bundle.unlimited && bundle.throttled && bundle.throttleDownKbps > 0) {
+                downKbps = bundle.throttleDownKbps;
+                upKbps = bundle.throttleUpKbps > 0 ? bundle.throttleUpKbps : downKbps;
+            }
+            const std::string rate = rateLimitExpression(downKbps, upKbps);
+            const auto targets = co_await coaTargetsFor(username);
+            if (!targets.empty() && downKbps > 0) {
+                const int port = MagmaSettings::instance().radiusCoaPort;
+                RadiusClient::fireAndForget([targets, rate, port]() {
+                    RadiusClient client;
+                    for (const auto &target : targets) {
+                        // Rate/limit change only — a disconnect would drop every
+                        // device on the account mid-page.
+                        client.changeRateLimit(target.nasIp, port, target.secret,
+                                               target.sessionId, target.username, rate);
+                    }
+                });
+            }
+            Json::Value result;
+            result["username"] = username;
+            result["rate_limit"] = rate;
+            result["sessions"] = static_cast<int>(targets.size());
+            co_return okResponse("Account limits refreshed", result);
+        } catch (const std::exception &e) {
+            LOG_ERROR << "[MagmaNet] refreshAccount error: " << e.what();
+            co_return projected;
+        }
+    }
+
     Task<dto::BaseApiResponse> MagmaRadiusService::syncUsage() {
         const std::string schema = radiusSchema();
         try {
@@ -268,6 +493,35 @@ namespace data_support::services {
                 "COALESCE(r.acctsessiontime,0), r.acctterminatecause "
                 "FROM " + schema + ".radacct r "
                 "JOIN magma_subscriptions s ON s.radius_username = r.username "
+                "WHERE r.acctstoptime IS NULL OR r.acctupdatetime > now() - interval '1 day' "
+                "ON CONFLICT DO NOTHING "
+                "RETURNING id");
+
+            // Account logins authenticate as their MSISDN, so the tenant comes from
+            // the NAS (device tunnel IP) rather than from the subscription row, and
+            // the byte arrives at whatever bundle is in force right now.
+            auto accountSessions = co_await db->execSqlCoro(
+                "INSERT INTO magma_sessions (id, business_id, subscription_id, subscriber_id, zone_id, "
+                "acct_session_id, nas_ip, framed_ip, mac_address, started_at, last_interim_at, ended_at, "
+                "input_octets, output_octets, session_seconds, terminate_cause) "
+                "SELECT gen_random_uuid(), sub.business_id, "
+                "  (SELECT s2.id FROM magma_subscriptions s2 "
+                "     JOIN magma_data_plans p2 ON p2.id=s2.plan_id "
+                "    WHERE s2.subscriber_id=sub.id AND s2.status='ACTIVE' "
+                "      AND (s2.expires_at IS NULL OR s2.expires_at > now()) "
+                "      AND (p2.plan_type <> 'VOLUME' OR COALESCE(s2.remaining_mb,0) > 0) "
+                "    ORDER BY CASE WHEN p2.plan_type='UNLIMITED' THEN 0 ELSE 1 END, s2.created_at "
+                "    LIMIT 1), "
+                "  sub.id, d.zone_id, "
+                "  r.acctsessionid, r.nasipaddress, r.framedipaddress, "
+                "  CASE WHEN r.callingstationid ~ '^([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}$' "
+                "       THEN r.callingstationid::macaddr ELSE NULL END, "
+                "  COALESCE(r.acctstarttime, now()), r.acctupdatetime, r.acctstoptime, "
+                "  COALESCE(r.acctinputoctets,0), COALESCE(r.acctoutputoctets,0), "
+                "  COALESCE(r.acctsessiontime,0), r.acctterminatecause "
+                "FROM " + schema + ".radacct r "
+                "JOIN magma_devices d ON host(d.tunnel_ip) = host(r.nasipaddress) "
+                "JOIN magma_subscribers sub ON sub.business_id = d.business_id AND sub.msisdn = r.username "
                 "WHERE r.acctstoptime IS NULL OR r.acctupdatetime > now() - interval '1 day' "
                 "ON CONFLICT DO NOTHING "
                 "RETURNING id");
@@ -296,12 +550,32 @@ namespace data_support::services {
                 ") "
                 "UPDATE magma_subscriptions s SET "
                 "used_mb = (usage.total_bytes / 1048576)::bigint, "
-                "used_seconds = usage.total_seconds, updated_at = now() "
+                "used_seconds = usage.total_seconds, "
+                "remaining_mb = CASE WHEN s.purchased_mb IS NULL THEN NULL "
+                "  ELSE GREATEST(0, s.purchased_mb - (usage.total_bytes / 1048576)::bigint) END, "
+                "updated_at = now() "
                 "FROM usage WHERE usage.subscription_id = s.id AND s.status='ACTIVE' "
                 "RETURNING s.id");
 
+            // Debit ledger: one row per (session, bundle), refreshed in place while
+            // the session is live. This is what "where did my 20 GB go" reads.
+            auto debited = co_await db->execSqlCoro(
+                "INSERT INTO magma_usage_debits (id, business_id, subscriber_id, subscription_id, "
+                "session_id, bytes, seconds) "
+                "SELECT gen_random_uuid(), ms.business_id, ms.subscriber_id, ms.subscription_id, "
+                "       ms.id, ms.input_octets + ms.output_octets, ms.session_seconds "
+                "FROM magma_sessions ms "
+                "WHERE ms.subscription_id IS NOT NULL AND ms.subscriber_id IS NOT NULL "
+                "ON CONFLICT (session_id, subscription_id) DO UPDATE "
+                "SET bytes = EXCLUDED.bytes, seconds = EXCLUDED.seconds, updated_at = now() "
+                "WHERE magma_usage_debits.bytes IS DISTINCT FROM EXCLUDED.bytes "
+                "   OR magma_usage_debits.seconds IS DISTINCT FROM EXCLUDED.seconds "
+                "RETURNING id");
+
             Json::Value result;
             result["sessions_synced"] = static_cast<int64_t>(inserted.size());
+            result["account_sessions_synced"] = static_cast<int64_t>(accountSessions.size());
+            result["debits_recorded"] = static_cast<int64_t>(debited.size());
             result["subscriptions_updated"] = static_cast<int64_t>(updated.size());
             co_return okResponse("Usage synchronised", result);
         } catch (const std::exception &e) {
@@ -317,14 +591,17 @@ namespace data_support::services {
 
             // 1. Expire / deplete plans whose allowance is used up.
             auto offenders = co_await db->execSqlCoro(
-                "SELECT s.id, s.radius_username, p.plan_type, "
+                "SELECT s.id, s.business_id, s.subscriber_id, s.radius_username, p.plan_type, "
                 "COALESCE((SELECT SUM(ms.input_octets + ms.output_octets) FROM magma_sessions ms "
                 "          WHERE ms.subscription_id=s.id),0)::bigint AS used_bytes, "
                 "COALESCE((SELECT SUM(ms.session_seconds) FROM magma_sessions ms "
                 "          WHERE ms.subscription_id=s.id),0)::bigint AS used_seconds, "
                 "COALESCE(s.purchased_mb,0) AS purchased_mb, "
-                "COALESCE(s.purchased_minutes,0) AS purchased_minutes "
+                "COALESCE(s.purchased_minutes,0) AS purchased_minutes, "
+                "sub.msisdn AS account_msisdn, "
+                "COALESCE(sub.password_hash IS NOT NULL AND sub.status='ACTIVE', false) AS credentialed "
                 "FROM magma_subscriptions s JOIN magma_data_plans p ON p.id=s.plan_id "
+                "LEFT JOIN magma_subscribers sub ON sub.id=s.subscriber_id "
                 "WHERE s.status='ACTIVE' AND ("
                 "  s.expires_at <= now() "
                 "  OR (p.plan_type='VOLUME' AND s.purchased_mb > 0 "
@@ -337,10 +614,16 @@ namespace data_support::services {
 
             int expiredCount = 0;
             int depletedCount = 0;
+            int promotedCount = 0;
 
             for (const auto &row : offenders) {
                 const std::string id = row["id"].as<std::string>();
+                const std::string businessId = row["business_id"].as<std::string>();
+                const std::string subscriberId = row["subscriber_id"].isNull()
+                                                     ? std::string()
+                                                     : row["subscriber_id"].as<std::string>();
                 const std::string username = row["radius_username"].as<std::string>();
+                const bool credentialed = row["credentialed"].as<bool>();
                 const std::string planType = row["plan_type"].as<std::string>();
                 const int64_t usedBytes = row["used_bytes"].as<int64_t>();
                 const int64_t usedSeconds = row["used_seconds"].as<int64_t>();
@@ -362,6 +645,23 @@ namespace data_support::services {
                 co_await db->execSqlCoro(
                     "UPDATE magma_subscriptions SET status=$2, ended_at=now(), updated_at=now() "
                     "WHERE id=$1 AND status='ACTIVE'", id, newStatus);
+
+                if (credentialed && !subscriberId.empty()) {
+                    // An account keeps its login across bundles: promote the next
+                    // queued bundle and CoA the new limits in, without dropping the
+                    // devices that are on the page right now.
+                    const std::string next = co_await magma::activateNextBundle(businessId, subscriberId);
+                    if (!next.empty()) {
+                        co_await refreshAccount(businessId, subscriberId);
+                        ++promotedCount;
+                        continue;
+                    }
+                    co_await removeSubscription(businessId, id);
+                    co_await removeAccount(businessId, subscriberId);
+                    co_await magma::enqueueOutbox("SUBSCRIPTION_ENDED", id, Json::Value(username));
+                    continue;
+                }
+
                 co_await db->execSqlCoro(
                     "DELETE FROM " + schema + ".radcheck WHERE username=$1", username);
 
@@ -374,8 +674,11 @@ namespace data_support::services {
 
             // 2. Apply fair-use throttles to unlimited plans (once per subscription).
             auto toThrottle = co_await db->execSqlCoro(
-                "SELECT s.id, s.radius_username, p.throttle_down_kbps, p.throttle_up_kbps "
+                "SELECT s.id, s.business_id, s.subscriber_id, s.radius_username, "
+                "p.throttle_down_kbps, p.throttle_up_kbps, "
+                "COALESCE(sub.password_hash IS NOT NULL AND sub.status='ACTIVE', false) AS credentialed "
                 "FROM magma_subscriptions s JOIN magma_data_plans p ON p.id=s.plan_id "
+                "LEFT JOIN magma_subscribers sub ON sub.id=s.subscriber_id "
                 "WHERE s.status='ACTIVE' AND p.plan_type='UNLIMITED' "
                 "AND p.fair_use_cap_mb > 0 AND p.throttle_down_kbps > 0 "
                 "AND s.throttled_at IS NULL "
@@ -385,6 +688,10 @@ namespace data_support::services {
             for (const auto &row : toThrottle) {
                 const std::string id = row["id"].as<std::string>();
                 const std::string username = row["radius_username"].as<std::string>();
+                const std::string businessId = row["business_id"].as<std::string>();
+                const std::string subscriberId = row["subscriber_id"].isNull()
+                                                     ? std::string()
+                                                     : row["subscriber_id"].as<std::string>();
                 const std::string rate = rateLimitExpression(row["throttle_down_kbps"].as<int>(),
                                                              row["throttle_up_kbps"].isNull()
                                                                  ? 0
@@ -393,6 +700,14 @@ namespace data_support::services {
                 co_await db->execSqlCoro(
                     "UPDATE magma_subscriptions SET throttled_at=now(), updated_at=now() "
                     "WHERE id=$1 AND throttled_at IS NULL", id);
+
+                if (row["credentialed"].as<bool>() && !subscriberId.empty()) {
+                    // projectAccount reads throttled_at, so the new rate lands on the
+                    // account's own radreply row and is CoA'd into live sessions.
+                    co_await refreshAccount(businessId, subscriberId);
+                    ++throttled;
+                    continue;
+                }
                 co_await db->execSqlCoro(
                     "DELETE FROM " + schema + ".radreply WHERE username=$1 "
                     "AND attribute='Mikrotik-Rate-Limit'", username);
@@ -413,9 +728,32 @@ namespace data_support::services {
                 ++throttled;
             }
 
+            // 3. Self-heal the queue: an account with nothing in force and a bundle
+            //    waiting should never sit offline because a promotion failed earlier.
+            auto waiting = co_await db->execSqlCoro(
+                "SELECT DISTINCT s.business_id, s.subscriber_id "
+                "FROM magma_subscriptions s "
+                "JOIN magma_subscribers sub ON sub.id=s.subscriber_id "
+                "WHERE s.status='QUEUED' AND sub.password_hash IS NOT NULL "
+                "  AND sub.status='ACTIVE' "
+                "  AND NOT EXISTS (SELECT 1 FROM magma_subscriptions a "
+                "                   WHERE a.subscriber_id=s.subscriber_id AND a.status='ACTIVE' "
+                "                     AND (a.expires_at IS NULL OR a.expires_at > now())) "
+                "LIMIT 100");
+            for (const auto &row : waiting) {
+                const std::string businessId = row["business_id"].as<std::string>();
+                const std::string subscriberId = row["subscriber_id"].as<std::string>();
+                const std::string next = co_await magma::activateNextBundle(businessId, subscriberId);
+                if (!next.empty()) {
+                    co_await refreshAccount(businessId, subscriberId);
+                    ++promotedCount;
+                }
+            }
+
             Json::Value result;
             result["expired"] = expiredCount;
             result["depleted"] = depletedCount;
+            result["promoted"] = promotedCount;
             result["throttled"] = throttled;
             co_return okResponse("Limits enforced", result);
         } catch (const std::exception &e) {

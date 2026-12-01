@@ -14,6 +14,7 @@
 #include "dto/BaseApiResponse.h"
 #include "services/quartz/QuartzApi.h"
 
+#include "MagmaAccountService.h"
 #include "MagmaAgentService.h"
 #include "MagmaBillingService.h"
 #include "MagmaDeviceService.h"
@@ -39,6 +40,7 @@ namespace data_support::services {
         MagmaSubscriberService &subscribers() { return subscribers_; }
         MagmaRadiusService &radius() { return radius_; }
         MagmaBillingService &billing() { return billing_; }
+        MagmaAccountService &accounts() { return accounts_; }
         MagmaVoucherService &vouchers() { return vouchers_; }
         MagmaAgentService &agents() { return agents_; }
         MagmaDeviceService &devices() { return devices_; }
@@ -63,6 +65,7 @@ namespace data_support::services {
         MagmaSmsService sms_;
         MagmaPayService payments_;
         MagmaRadiusService radius_;
+        MagmaAccountService accounts_;
         MagmaSubscriberService subscribers_;
         MagmaBillingService billing_;
         MagmaZoneService zones_;

@@ -21,6 +21,25 @@ namespace data_support::services {
         drogon::Task<dto::BaseApiResponse> removeSubscription(const std::string &businessId,
                                                               const std::string &subscriptionId);
 
+        /**
+         * Write the subscriber's account credential: MSISDN as username,
+         * Crypt-Password (bcrypt) as password, with the limits of whatever
+         * bundle is in force. Idempotent; deletes the rows first.
+         */
+        drogon::Task<dto::BaseApiResponse> projectAccount(const std::string &businessId,
+                                                          const std::string &subscriberId);
+
+        /** Remove an account credential and disconnect its sessions. */
+        drogon::Task<dto::BaseApiResponse> removeAccount(const std::string &businessId,
+                                                         const std::string &subscriberId);
+
+        /**
+         * Re-project after a bundle change and CoA the new rate/limit into the
+         * live sessions — the subscriber keeps browsing, only the limits move.
+         */
+        drogon::Task<dto::BaseApiResponse> refreshAccount(const std::string &businessId,
+                                                          const std::string &subscriberId);
+
         /** Pull radacct into magma_sessions and recompute usage totals. */
         drogon::Task<dto::BaseApiResponse> syncUsage();
 

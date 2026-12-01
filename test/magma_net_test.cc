@@ -9,6 +9,7 @@
 
 #include <string>
 
+#include "services/magma_net/MagmaAccountRules.h"
 #include "utils/HmacUtils.h"
 #include "utils/PathUtils.h"
 

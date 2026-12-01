@@ -141,6 +141,10 @@ DECLARE
     v_vat NUMERIC(12,2);
     v_net NUMERIC(12,2);
     v_tax NUMERIC(12,2);
+    v_device_limit SMALLINT;
+    v_remaining BIGINT;
+    -- bcrypt('Magma@2026', cost 8): the demo self-service password
+    v_pwd TEXT := '$2b$08$eQmH31XaN1ADdiMyoNGqfe1Evug0/XjHTGpeQyLoOMCGtteJYm0WW';
     -- literals
     v_names TEXT[] := ARRAY['Ama Mensah', 'Kofi Boateng', 'Akosua Owusu', 'Yaw Owusu',
                             'Abena Asante', 'Kwame Nkrumah', 'Efua Mensah', 'Kojo Antwi',
@@ -306,7 +310,7 @@ BEGIN
             ghana_card_masked, subscriber_type, auth_type, pppoe_username,
             pppoe_secret_ciphertext, home_zone_id, service_address, gps_lat, gps_lng,
             status, kyc_status, consent_at, consent_version, first_seen_at, last_seen_at,
-            created_at, updated_at)
+            password_hash, password_set_at, created_at, updated_at)
         VALUES (
             v_id, p_business, v_msisdns[v_i],
             v_names[v_i],
@@ -330,6 +334,9 @@ BEGIN
             CASE WHEN v_i <= 4 THEN 'v1' END,
             now() - (v_i || ' days')::interval,
             now() - interval '1 hour',
+            -- the first four demo accounts can sign in to the portal
+            CASE WHEN v_i <= 4 THEN v_pwd END,
+            CASE WHEN v_i <= 4 THEN now() - interval '20 days' END,
             now() - (v_i || ' days')::interval,
             now())
         ON CONFLICT DO NOTHING;
@@ -371,7 +378,8 @@ BEGIN
 
         INSERT INTO magma_subscriptions (
             id, business_id, subscriber_id, plan_id, zone_id, radius_username,
-            radius_secret_ct, status, purchased_minutes, purchased_mb, used_seconds, used_mb,
+            radius_secret_ct, status, purchased_minutes, purchased_mb, remaining_mb,
+            used_seconds, used_mb,
             starts_at, expires_at, activated_at, ended_at, plan_snapshot, auto_renew,
             throttled_at, created_at, updated_at)
         VALUES (
@@ -381,6 +389,8 @@ BEGIN
             v_sub_status,
             NULLIF(v_duration, 0),
             NULLIF(v_cap, 0),
+            CASE WHEN v_cap > 0
+                 THEN GREATEST(0, v_cap - LEAST(v_i * 120, v_cap)) END,
             (v_i * 600)::bigint,
             LEAST(v_i * 120, GREATEST(COALESCE(v_cap, 5000), 120))::bigint,
             now() - (v_i || ' days')::interval,
@@ -462,6 +472,85 @@ BEGIN
             ON CONFLICT DO NOTHING;
         END IF;
     END LOOP;
+
+    -- ------------------------------------------------------------------
+    -- Subscriber accounts: MSISDN + password, a stacked bundle, a debit row
+    --
+    -- 0005 turns a subscriber into an account: Radius.radcheck carries the
+    -- MSISDN with a bcrypt Crypt-Password, and purchases stack as bundles.
+    -- The credential is projected for the bundle in force (unlimited first,
+    -- then oldest volume) exactly like MagmaRadiusService::projectAccount.
+    -- ------------------------------------------------------------------
+    FOR v_i IN 1..4 LOOP
+        v_id := magma_demo_uuid('subscriber:' || v_i);
+        v_sub_id := NULL;
+        v_device_limit := NULL;
+        v_plan_type := NULL;
+
+        SELECT s.id, s.zone_id, p.plan_type, p.down_kbps, p.up_kbps, p.device_limit,
+               COALESCE(s.remaining_mb, 0), p.plan_code
+          INTO v_sub_id, v_zone, v_plan_type, v_down, v_up, v_device_limit, v_remaining, v_plan_code
+          FROM magma_subscriptions s
+          JOIN magma_data_plans p ON p.id = s.plan_id
+         WHERE s.subscriber_id = v_id AND s.status = 'ACTIVE'
+           AND (s.expires_at IS NULL OR s.expires_at > now())
+           AND (p.plan_type <> 'VOLUME' OR COALESCE(s.remaining_mb, 0) > 0)
+         ORDER BY CASE WHEN p.plan_type = 'UNLIMITED' THEN 0 ELSE 1 END, s.created_at
+         LIMIT 1;
+
+        IF v_sub_id IS NOT NULL THEN
+            DELETE FROM radius.radcheck WHERE username = v_msisdns[v_i];
+            INSERT INTO radius.radcheck (username, attribute, op, value)
+            VALUES (v_msisdns[v_i], 'Crypt-Password', ':=', v_pwd);
+            INSERT INTO radius.radcheck (username, attribute, op, value)
+            VALUES (v_msisdns[v_i], 'Simultaneous-Use', ':=', COALESCE(v_device_limit, 1)::text);
+
+            DELETE FROM radius.radreply WHERE username = v_msisdns[v_i];
+            INSERT INTO radius.radreply (username, attribute, op, value)
+            VALUES (v_msisdns[v_i], 'Mikrotik-Rate-Limit', '=',
+                    v_up || 'k/' || v_down || 'k');
+            INSERT INTO radius.radreply (username, attribute, op, value)
+            VALUES (v_msisdns[v_i], 'Session-Timeout', '=', '86400');
+            INSERT INTO radius.radreply (username, attribute, op, value)
+            VALUES (v_msisdns[v_i], 'Idle-Timeout', '=', '1800');
+            INSERT INTO radius.radreply (username, attribute, op, value)
+            VALUES (v_msisdns[v_i], 'Acct-Interim-Interval', '=', '60');
+            IF v_plan_type = 'VOLUME' AND v_remaining > 0 THEN
+                INSERT INTO radius.radreply (username, attribute, op, value)
+                VALUES (v_msisdns[v_i], 'Mikrotik-Total-Limit', '=',
+                        ((v_remaining * 1048576) % 4294967296)::text);
+                INSERT INTO radius.radreply (username, attribute, op, value)
+                VALUES (v_msisdns[v_i], 'Mikrotik-Total-Limit-Gigawords', '=',
+                        ((v_remaining * 1048576) / 4294967296)::text);
+            END IF;
+        END IF;
+    END LOOP;
+
+    -- Ama has already paid for next month: it waits behind the bundle in force.
+    INSERT INTO magma_subscriptions (
+        id, business_id, subscriber_id, plan_id, zone_id, radius_username,
+        radius_secret_ct, status, purchased_minutes, purchased_mb, remaining_mb,
+        queue_position, starts_at, expires_at, activated_at, plan_snapshot,
+        created_at, updated_at)
+    VALUES (
+        magma_demo_uuid('bundle:queued:1'), p_business, magma_demo_uuid('subscriber:1'),
+        v_plan_month, v_zone1,
+        'acct:' || magma_demo_uuid('bundle:queued:1')::text,
+        magma_demo_encrypt('demo-radius-queued', p_secrets), 'QUEUED',
+        NULL, NULL, NULL, 1, NULL, now() + interval '30 days', NULL,
+        jsonb_build_object('plan_code', 'MONTH-1', 'plan_type', 'UNLIMITED',
+                           'source', 'DEMO_QUEUED', 'note', 'Paid ahead, waits for the current bundle'),
+        now() - interval '2 days', now())
+    ON CONFLICT DO NOTHING;
+
+    INSERT INTO magma_usage_debits (
+        id, business_id, subscriber_id, subscription_id, session_id, bytes, seconds,
+        source, created_at, updated_at)
+    VALUES (
+        magma_demo_uuid('debit:1'), p_business, magma_demo_uuid('subscriber:1'),
+        magma_demo_uuid('subscription:1'), magma_demo_uuid('session:1:0'),
+        734003200, 1800, 'RADIUS', now() - interval '3 hours', now())
+    ON CONFLICT (session_id, subscription_id) DO NOTHING;
 
     -- ------------------------------------------------------------------
     -- Agents, wallets, voucher batches and vouchers
@@ -847,6 +936,9 @@ BEGIN
     kind := 'test staff'; detail := '0244000001 / PIN 2468'; RETURN NEXT;
     kind := 'test voucher'; detail := 'TEST-' || v_tag || '-001 (plan DAY-1, Kaneshie)'; RETURN NEXT;
     kind := 'test hotspot login'; detail := 'mg:<subscription uuid> / demo-radius-1'; RETURN NEXT;
+    kind := 'test subscriber login'; detail := '0244123456 / Magma@2026 (also 0201234567, 0551234567, 0271234567)'; RETURN NEXT;
+    kind := 'subscriber bundles'; detail := (SELECT count(*)::text FROM magma_subscriptions WHERE business_id = p_business AND radius_username LIKE 'acct:%'); RETURN NEXT;
+    kind := 'usage debits (demo)'; detail := (SELECT count(*)::text FROM magma_usage_debits WHERE business_id = p_business); RETURN NEXT;
 END;
 $fn$;
 
