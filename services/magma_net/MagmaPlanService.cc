@@ -6,6 +6,7 @@
 
 #include "MagmaSupport.h"
 #include "utils/DbUtils.h"
+#include "utils/QueryUtils.h"
 
 using namespace drogon;
 using namespace data_support::utils;
@@ -150,7 +151,18 @@ namespace data_support::services {
     }
 
     Task<dto::BaseApiResponse> MagmaPlanService::listDataPlans(const std::string &businessId,
-                                                               bool includeInactive) {
+                                                               bool includeInactive,
+                                                               const std::string &planTypes) {
+        // Only the three plan types the schema allows; anything else is a client
+        // mistake and gets a 400 instead of a silently unfiltered catalogue.
+        std::vector<std::string> types;
+        std::string filterError;
+        if (!QueryUtils::parseCsvEnum(planTypes, {"TIME", "VOLUME", "UNLIMITED"},
+                                      types, filterError, "planType")) {
+            co_return errorResponse(filterError);
+        }
+        const std::string typeFilter = QueryUtils::joinCsv(types);  // "" == no filter
+
         try {
             auto db = app().getDbClient();
             auto rows = co_await db->execSqlCoro(
@@ -159,8 +171,9 @@ namespace data_support::services {
                 "ARRAY(SELECT z.zone_code FROM magma_plan_zones pz JOIN magma_zones z ON z.id=pz.zone_id "
                 "      WHERE pz.plan_id=p.id ORDER BY z.zone_code) AS zone_codes "
                 "FROM magma_data_plans p WHERE p.business_id=$1 AND ($2 OR p.is_active) "
+                "AND ($3::text = '' OR p.plan_type = ANY(string_to_array($3::text, ',')::text[])) "
                 "ORDER BY p.sort_order, p.price",
-                businessId, includeInactive);
+                businessId, includeInactive, typeFilter);
 
             Json::Value plans = rowsToJson(rows);
             // ARRAY(...) arrives as a Postgres array literal; expose it as a string array.
