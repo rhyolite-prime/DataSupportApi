@@ -18,7 +18,7 @@ This document is the plan of record from "code exists" to "400 paying subscriber
 
 | Area | State | Evidence |
 | --- | --- | --- |
-| Control-plane API | Complete: 114 endpoints across admin, portal, webhook and internal controllers | `postman/MagmaNet.postman_collection.json` |
+| Control-plane API | Complete: 115 endpoints across admin, portal, webhook and internal controllers | `postman/MagmaNet.postman_collection.json` |
 | Domain services | 12 services + facade (`MagmaNetService`) | `services/magma_net/` |
 | Database | 23 Magma tables + FreeRADIUS `radius` schema | `migrations/0001`–`0004` |
 | AAA integration | RADIUS projection, accounting sync, expiry/depletion enforcement, CoA disconnect + rate change | `MagmaRadiusService.cc` |
@@ -470,6 +470,25 @@ fails with `could not determine data type of parameter $n` — this is what brok
 The count must match too: `$1…$n` contiguous, `n` arguments. When a tenant id lands in a
 statement, use it as a real filter (`WHERE … business_id=$1`) rather than deleting the argument —
 an unused tenant id usually means the tenancy check went missing with it.
+
+**A route parameter can be empty.** Drogon compiles `{1}` into `([^/]*)` — *zero* or more
+characters (`HttpControllersRouter.cc`) — so `GET /admin/subscriptions/` also matches
+`subscriptions/{1}` and the handler receives `id=""`. That empty string reached
+`WHERE s.id=$1` and died as `invalid input syntax for type uuid: ""`. Three defences, all in
+place since PR #9:
+
+1. `main.cc` normalises the path in a pre-routing advice (`utils::normaliseRequestPath`): repeated
+   slashes collapse and a trailing slash is dropped, so `/x/` is the same resource as `/x` and a
+   route parameter can no longer be empty.
+2. `magma::authenticateAdmin` rejects any routing parameter that is neither a UUID nor a decimal
+   number (`utils::isUuid` / `utils::isDigits`) with a 404 — admin/operations route ids are all one
+   or the other (UUIDs, plus BIGSERIAL ids for alerts and outbox).
+3. Because `{1}` also swallows `""` for *collections*, every resource needs its `GET /<collection>`
+   route; `GET /admin/subscriptions` was missing entirely, which is what made clients fall through
+   to the item route in the first place.
+
+When adding a route with `{n}`, add the collection route too, and remember the parameter matches
+the empty string.
 
 ---
 

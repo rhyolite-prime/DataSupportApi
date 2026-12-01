@@ -1978,6 +1978,61 @@
       "description": "Subscriptions, transactions, refunds, invoices, till and reconciliation.",
       "item": [
         {
+          "name": "List subscriptions",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "ClientId",
+                "value": "{{clientId}}",
+                "type": "text"
+              },
+              {
+                "key": "ClientSecret",
+                "value": "{{clientSecret}}",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/magma/admin/subscriptions?pageNo=1&pageSize=50&status=&subscriberId=",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "magma",
+                "admin",
+                "subscriptions"
+              ],
+              "query": [
+                {
+                  "key": "pageNo",
+                  "value": "1"
+                },
+                {
+                  "key": "pageSize",
+                  "value": "50"
+                },
+                {
+                  "key": "status",
+                  "value": ""
+                },
+                {
+                  "key": "subscriberId",
+                  "value": ""
+                }
+              ]
+            },
+            "description": "Subscriptions for the tenant, newest first, with plan and zone context. Filter by `status` (ACTIVE/EXPIRED/...) and `subscriberId`; paged with `pageNo`/`pageSize` (max 200)."
+          }
+        },
+        {
           "name": "Get subscription",
           "request": {
             "method": "GET",

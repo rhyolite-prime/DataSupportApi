@@ -10,6 +10,7 @@
 #include <string>
 
 #include "utils/HmacUtils.h"
+#include "utils/PathUtils.h"
 
 using data_support::utils::HmacUtils;
 
@@ -103,4 +104,48 @@ DROGON_TEST(MagmaBase32IsCrockford)
     CHECK(encoded.find('L') == std::string::npos);
     CHECK(encoded.find('O') == std::string::npos);
     CHECK(encoded.find('U') == std::string::npos);
+}
+
+DROGON_TEST(MagmaPathNormalisation)
+{
+    using data_support::utils::normaliseRequestPath;
+
+    // A trailing slash must not become an empty route parameter: drogon compiles
+    // "{1}" into ([^/]*), so "/subscriptions/" otherwise matches the item route
+    // with an empty id ("invalid input syntax for type uuid: """).
+    CHECK(normaliseRequestPath("/api/v1/magma/admin/subscriptions/") ==
+          "/api/v1/magma/admin/subscriptions");
+    CHECK(normaliseRequestPath("/api/v1/magma/admin/subscriptions") ==
+          "/api/v1/magma/admin/subscriptions");
+    CHECK(normaliseRequestPath("/api/v1/magma/admin/subscriptions//") ==
+          "/api/v1/magma/admin/subscriptions");
+    CHECK(normaliseRequestPath("//api//v1//zones") == "/api/v1/zones");
+    CHECK(normaliseRequestPath("/api/v1/magma/admin/zones/abc/health/") ==
+          "/api/v1/magma/admin/zones/abc/health");
+
+    // The root and empty paths keep their meaning.
+    CHECK(normaliseRequestPath("/") == "/");
+    CHECK(normaliseRequestPath("") == "");
+}
+
+DROGON_TEST(MagmaRouteIdPredicates)
+{
+    using data_support::utils::isDigits;
+    using data_support::utils::isUuid;
+
+    CHECK(isUuid("22222222-2222-2222-2222-222222222222"));
+    CHECK(isUuid("fc08f356-2e47-d0fb-84b5-6cf23ceba67d"));
+    CHECK(!isUuid(""));
+    CHECK(!isUuid("abc"));
+    CHECK(!isUuid("22222222-2222-2222-2222-22222222222"));    // 35 chars
+    CHECK(!isUuid("22222222-2222-2222-2222-2222222222222"));  // 37 chars
+    CHECK(!isUuid("2222222x-2222-2222-2222-222222222222"));   // not hex
+    CHECK(!isUuid("22222222_2222_2222_2222_222222222222"));   // separators
+
+    // BIGSERIAL route ids (alerts, outbox) are digits, not UUIDs.
+    CHECK(isDigits("1"));
+    CHECK(isDigits("31976867"));
+    CHECK(!isDigits(""));
+    CHECK(!isDigits("12a"));
+    CHECK(!isDigits("-1"));
 }

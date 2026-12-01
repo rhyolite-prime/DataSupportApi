@@ -248,6 +248,14 @@ Task<HttpResponsePtr> MagmaAdminController::unblockDevice(HttpRequestPtr req) {
 }
 
 // -------------------------------------------------- subscriptions and money ---
+Task<HttpResponsePtr> MagmaAdminController::listSubscriptions(HttpRequestPtr req) {
+    const auto auth = co_await authenticateAdmin(req);
+    if (!auth.ok) co_return auth.error;
+    co_return toResponse(co_await magmaService().billing().listSubscriptions(
+        auth.businessId, queryInt(req, "pageNo", 1), queryInt(req, "pageSize", 50),
+        queryValue(req, "status"), queryValue(req, "subscriberId")));
+}
+
 Task<HttpResponsePtr> MagmaAdminController::getSubscription(HttpRequestPtr req, std::string subscriptionId) {
     const auto auth = co_await authenticateAdmin(req);
     if (!auth.ok) co_return auth.error;
