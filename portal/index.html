@@ -161,7 +161,7 @@
         return;
       }
       plans.forEach((plan, index) => {
-        const code = plan.plan_code || plan.planCode || plan.code;
+        const code = plan.planCode || plan.code;
         plansByCode[code] = plan;
         const row = document.createElement('div');
         row.className = 'plan' + (index === 0 ? ' selected' : '');
@@ -169,7 +169,7 @@
         row.innerHTML = '<div><strong></strong><small></small></div><div class="price"></div>';
         row.querySelector('strong').textContent = plan.name || code;
         row.querySelector('small').textContent =
-          [plan.plan_type, plan.allowance].filter(Boolean).join(' · ');
+          [plan.planType, plan.allowance].filter(Boolean).join(' · ');
         row.querySelector('.price').textContent = money(plan.price);
         row.addEventListener('click', () => {
           document.querySelectorAll('.plan').forEach((el) => el.classList.remove('selected'));
@@ -321,12 +321,12 @@
       const row = document.createElement('div');
       row.className = 'plan';
       row.innerHTML = '<div><strong></strong><small></small></div><div class="price"></div>';
-      row.querySelector('strong').textContent = bundle.plan_name || bundle.plan_code;
+      row.querySelector('strong').textContent = bundle.planName || bundle.planCode;
       row.querySelector('small').textContent =
-        [bundle.status, bundle.plan_type].filter(Boolean).join(' · ');
+        [bundle.status, bundle.planType].filter(Boolean).join(' · ');
       row.querySelector('.price').textContent =
-        bundle.plan_type === 'VOLUME' && bundle.remaining_mb !== null
-          ? mb(bundle.remaining_mb)
+        bundle.planType === 'VOLUME' && bundle.remainingMb !== null
+          ? mb(bundle.remainingMb)
           : (bundle.status === 'QUEUED' ? 'Queued' : 'Active');
       list.appendChild(row);
     });
