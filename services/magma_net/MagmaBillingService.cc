@@ -8,6 +8,7 @@
 #include <iomanip>
 #include <sstream>
 
+#include "MagmaAccountRules.h"
 #include "MagmaRadiusService.h"
 #include "MagmaSettings.h"
 #include "services/magma_sms/MagmaSmsService.h"
@@ -133,18 +134,42 @@ namespace data_support::services {
             snapshot["validity_days"] = validityDays;
 
             const std::string subscriptionId = newId();
-            const std::string radiusUsername = "mg:" + subscriptionId;
             const std::string radiusSecret = HmacUtils::randomHex(24);
             const std::string secretCipher = magma::encryptSecret(radiusSecret);
 
+            // A subscriber with a password owns an account: the purchase becomes a
+            // credit. If something is already running, the new bundle queues behind
+            // it (FIFO) instead of replacing it.
+            auto subscriberRows = co_await db->execSqlCoro(
+                "SELECT msisdn, password_hash FROM magma_subscribers WHERE id=$1 AND business_id=$2",
+                subscriberId, businessId);
+            const bool accountMode = !subscriberRows.empty() &&
+                                     !subscriberRows[0]["msisdn"].isNull() &&
+                                     !subscriberRows[0]["password_hash"].isNull();
+            bool activateNow = true;
+            int queuePosition = 0;
+            if (accountMode) {
+                const auto inForce = co_await magma::loadBundleInForce(subscriberId);
+                activateNow = !inForce.valid;
+                auto queued = co_await db->execSqlCoro(
+                    "SELECT COALESCE(MAX(queue_position),0) + 1 AS next FROM magma_subscriptions "
+                    "WHERE subscriber_id=$1", subscriberId);
+                queuePosition = queued.empty() ? 1 : queued[0]["next"].as<int>();
+            }
+            const std::string status = activateNow ? "ACTIVE" : "QUEUED";
+            const std::string radiusUsername = accountMode ? ("acct:" + subscriptionId)
+                                                           : ("mg:" + subscriptionId);
+
             auto inserted = co_await db->execSqlCoro(
                 "INSERT INTO magma_subscriptions (id, business_id, subscriber_id, plan_id, zone_id, "
-                "radius_username, radius_secret_ct, status, purchased_minutes, purchased_mb, "
-                "starts_at, expires_at, activated_at, plan_snapshot, payment_id, voucher_id, agent_id) "
-                "VALUES ($1,$2,$3,$4,$5,$6, $7, 'ACTIVE', $8,$9, now(), "
-                "now() + CASE WHEN $10='TIME' THEN ($11 * interval '1 minute') "
-                "             ELSE ($12 * interval '1 day') END, now(), $13, "
-                "NULLIF($14,'')::uuid, NULLIF($15,'')::uuid, NULLIF($16,'')::uuid) "
+                "radius_username, radius_secret_ct, status, purchased_minutes, purchased_mb, remaining_mb, "
+                "queue_position, starts_at, expires_at, activated_at, plan_snapshot, payment_id, voucher_id, agent_id) "
+                "VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,NULLIF($11::bigint,-1),$12, "
+                "CASE WHEN $8='ACTIVE' THEN now() ELSE NULL END, "
+                "now() + CASE WHEN $13='TIME' THEN ($14 * interval '1 minute') "
+                "             ELSE ($15 * interval '1 day') END, "
+                "CASE WHEN $8='ACTIVE' THEN now() ELSE NULL END, $16, "
+                "NULLIF($17,'')::uuid, NULLIF($18,'')::uuid, NULLIF($19,'')::uuid) "
                 "RETURNING id, radius_username, expires_at",
                 subscriptionId, businessId, subscriberId, planId, zoneId, radiusUsername,
                 secretCipher, sqlInt(durationMinutes), sqlInt(capMb), planType,
@@ -154,12 +179,17 @@ namespace data_support::services {
             co_await db->execSqlCoro(
                 "UPDATE magma_subscribers SET last_seen_at=now() WHERE id=$1", subscriberId);
 
-            auto projection = co_await radius_.projectSubscription(businessId, subscriptionId);
-            if (!projection.success) {
-                Json::Value payload;
-                payload["subscription_id"] = subscriptionId;
-                co_await magma::enqueueOutbox("RADIUS_PROVISION", subscriptionId, payload);
-                LOG_WARN << "[MagmaNet] deferred RADIUS projection for " << subscriptionId;
+            if (activateNow) {
+                auto projection = accountMode
+                                      ? co_await radius_.refreshAccount(businessId, subscriberId)
+                                      : co_await radius_.projectSubscription(businessId, subscriptionId);
+                if (!projection.success) {
+                    Json::Value payload;
+                    payload["subscription_id"] = subscriptionId;
+                    payload["businessId"] = businessId;
+                    co_await magma::enqueueOutbox("RADIUS_PROVISION", subscriptionId, payload);
+                    LOG_WARN << "[MagmaNet] deferred RADIUS projection for " << subscriptionId;
+                }
             }
 
             int64_t allowanceMinutes = durationMinutes;
@@ -444,16 +474,18 @@ namespace data_support::services {
             }
 
             auto db = app().getDbClient();
+            // The credential that can log this device in belongs to the bundle in
+            // force — a fresh purchase may be queued behind one already running.
             auto subscription = co_await db->execSqlCoro(
                 "SELECT s.id, s.radius_username, s.radius_secret_ct, s.status "
-                "FROM magma_subscriptions s WHERE s.subscriber_id=$1 AND s.zone_id=$2 "
-                "ORDER BY s.created_at DESC LIMIT 1",
+                "FROM magma_subscriptions s JOIN magma_data_plans p ON p.id=s.plan_id "
+                "WHERE s.subscriber_id=$1 AND s.zone_id=$2 AND s.status='ACTIVE' "
+                "  AND (s.expires_at IS NULL OR s.expires_at > now()) "
+                "ORDER BY CASE WHEN p.plan_type='UNLIMITED' THEN 0 ELSE 1 END, s.created_at "
+                "LIMIT 1",
                 intent["subscriber_id"].as<std::string>(), intent["zone_id"].as<std::string>());
             if (subscription.empty()) {
                 co_return errorResponse("No active subscription found");
-            }
-            if (subscription[0]["status"].as<std::string>() != "ACTIVE") {
-                co_return errorResponse("Subscription is not active");
             }
 
             RouterOsClient client(
@@ -777,6 +809,46 @@ namespace data_support::services {
         } catch (const std::exception &e) {
             LOG_ERROR << "[MagmaNet] terminateSubscription error: " << e.what();
             co_return errorResponse("Unable to terminate subscription");
+        }
+    }
+
+    Task<dto::BaseApiResponse> MagmaBillingService::listSubscriptions(
+        const std::string &businessId, int pageNo, int pageSize, const std::string &status,
+        const std::string &subscriberId) {
+        try {
+            auto db = app().getDbClient();
+            if (pageNo < 1) pageNo = 1;
+            if (pageSize < 1 || pageSize > 200) pageSize = 50;
+            const int offset = (pageNo - 1) * pageSize;
+
+            auto rows = co_await db->execSqlCoro(
+                "SELECT s.id, s.subscriber_id, sub.msisdn, sub.full_name, s.plan_id, "
+                "p.name AS plan_name, p.plan_type, s.zone_id, z.zone_code, s.status, "
+                "s.purchased_minutes, s.purchased_mb, s.used_seconds, s.used_mb, "
+                "s.starts_at, s.expires_at, s.created_at "
+                "FROM magma_subscriptions s "
+                "JOIN magma_data_plans p ON p.id=s.plan_id "
+                "JOIN magma_zones z ON z.id=s.zone_id "
+                "JOIN magma_subscribers sub ON sub.id=s.subscriber_id "
+                "WHERE s.business_id=$1 AND ($2='' OR s.status=$2) "
+                "AND ($3='' OR s.subscriber_id::text=$3) "
+                "ORDER BY s.created_at DESC LIMIT $4 OFFSET $5",
+                businessId, status, subscriberId, sqlInt(pageSize), sqlInt(offset));
+
+            auto total = co_await db->execSqlCoro(
+                "SELECT COUNT(*) AS count FROM magma_subscriptions WHERE business_id=$1 "
+                "AND ($2='' OR status=$2) AND ($3='' OR subscriber_id::text=$3)",
+                businessId, status, subscriberId);
+
+            Json::Value result;
+            result["subscriptions"] = rowsToJson(rows);
+            result["pageNo"] = pageNo;
+            result["pageSize"] = pageSize;
+            result["total"] = total.empty() ? 0 : total[0]["count"].as<int64_t>();
+            co_return okResponse("Subscriptions", result);
+        } catch (const std::exception &e) {
+            LOG_ERROR << "[MagmaNet] listSubscriptions error: " << e.what();
+            co_return errorResponse("Unable to list subscriptions");
         }
     }
 

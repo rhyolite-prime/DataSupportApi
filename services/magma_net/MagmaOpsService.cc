@@ -325,6 +325,20 @@ namespace data_support::services {
                     businessId = owner[0]["business_id"].as<std::string>();
                 }
                 if (eventType == "RADIUS_PROVISION") {
+                    // Account bundles are projected once per subscriber, on their
+                    // MSISDN, with whatever bundle is in force — not per subscription.
+                    auto db = app().getDbClient();
+                    auto accountOwner = co_await db->execSqlCoro(
+                        "SELECT s.subscriber_id, sub.msisdn, sub.password_hash "
+                        "FROM magma_subscriptions s "
+                        "LEFT JOIN magma_subscribers sub ON sub.id=s.subscriber_id "
+                        "WHERE s.id=$1", aggregateId);
+                    if (!accountOwner.empty() && !accountOwner[0]["msisdn"].isNull() &&
+                        !accountOwner[0]["password_hash"].isNull()) {
+                        auto result = co_await radius_.refreshAccount(
+                            businessId, accountOwner[0]["subscriber_id"].as<std::string>());
+                        co_return result.success;
+                    }
                     auto result = co_await radius_.projectSubscription(businessId, aggregateId);
                     co_return result.success;
                 }

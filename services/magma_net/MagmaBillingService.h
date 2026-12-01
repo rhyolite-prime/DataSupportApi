@@ -60,6 +60,10 @@ namespace data_support::services {
         drogon::Task<dto::BaseApiResponse> terminateSubscription(const std::string &businessId,
                                                                  const std::string &subscriptionId,
                                                                  const std::string &reason);
+        drogon::Task<dto::BaseApiResponse> listSubscriptions(const std::string &businessId,
+                                                             int pageNo, int pageSize,
+                                                             const std::string &status,
+                                                             const std::string &subscriberId);
         drogon::Task<dto::BaseApiResponse> getSubscription(const std::string &businessId,
                                                            const std::string &subscriptionId);
 

@@ -80,6 +80,9 @@ add_executable(${PROJECT_NAME} main.cc
         dto/magma_net/SubscriberDto.h
         dto/magma_net/VoucherDto.h
         dto/magma_net/ZoneDto.h
+        services/magma_net/MagmaAccountRules.h
+        services/magma_net/MagmaAccountService.cc
+        services/magma_net/MagmaAccountService.h
         services/magma_net/MagmaAgentService.cc
         services/magma_net/MagmaAgentService.h
         services/magma_net/MagmaBillingService.cc

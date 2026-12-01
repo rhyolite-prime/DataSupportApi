@@ -13,6 +13,7 @@
 #include "dto/BaseApiResponse.h"
 #include "plugins/DataSupportServicePlugin.h"
 #include "utils/DbUtils.h"
+#include "utils/PathUtils.h"
 
 namespace data_support::magma {
 
@@ -21,6 +22,24 @@ namespace data_support::magma {
         std::string businessId;
         drogon::HttpResponsePtr error;
     };
+
+    /**
+     * Drogon compiles a "{1}" route parameter into ([^/]*) -- zero or more
+     * characters (HttpControllersRouter.cc) -- so a request such as
+     * GET /admin/subscriptions/ matches subscriptions/{1} with an empty id.
+     * Every routing parameter on an admin/operations route is either a UUID or
+     * a BIGSERIAL number, so anything else is a client asking for a resource
+     * that cannot exist: answer 404 instead of handing the value to PostgreSQL,
+     * which would fail the uuid cast and log an ERROR.
+     */
+    inline bool routableIdParams(const drogon::HttpRequestPtr &req) {
+        for (const auto &param : req->getRoutingParameters()) {
+            if (!utils::isUuid(param) && !utils::isDigits(param)) {
+                return false;
+            }
+        }
+        return true;
+    }
 
     /** ClientId/ClientSecret authentication, matching ThirdPartyController. */
     inline drogon::Task<AdminAuth> authenticateAdmin(drogon::HttpRequestPtr req) {
@@ -51,6 +70,13 @@ namespace data_support::magma {
             co_return auth;
         }
 
+        if (!routableIdParams(req)) {
+            auth.error = drogon::HttpResponse::newHttpJsonResponse(
+                utils::errorResponse("Not found").toJson());
+            auth.error->setStatusCode(drogon::k404NotFound);
+            co_return auth;
+        }
+
         auth.ok = true;
         auth.businessId = identity.businessId;
         co_return auth;
@@ -61,6 +87,35 @@ namespace data_support::magma {
         auto resp = drogon::HttpResponse::newHttpJsonResponse(response.toJson());
         resp->setStatusCode(status);
         return resp;
+    }
+
+    /**
+     * Drogon ships `template <typename T> HttpResponsePtr toResponse(T &&)` as a
+     * stub that logs "You must specialize the toResponse template…" and calls
+     * exit(1). Its forwarding reference beats the const-lvalue-reference overload
+     * above for every one-argument call:
+     *
+     *   - a non-const lvalue binds `BaseApiResponse&` exactly, while ours needs a
+     *     const qualification;
+     *   - a temporary binds an rvalue reference, which outranks an lvalue
+     *     reference binding ([over.ics.rank]/3.2.3).
+     *
+     * The observable symptom was /admin/overview logging the stub message and
+     * the process exiting. Two-argument calls were never affected (arity), which
+     * is why only some endpoints died.
+     *
+     * These two overloads make the non-template win for lvalues and temporaries
+     * alike. Do not "simplify" them into one overload taking by value — drogon's
+     * template would take over again.
+     */
+    inline drogon::HttpResponsePtr toResponse(dto::BaseApiResponse &response,
+                                              drogon::HttpStatusCode status = drogon::k200OK) {
+        return toResponse(static_cast<const dto::BaseApiResponse &>(response), status);
+    }
+
+    inline drogon::HttpResponsePtr toResponse(dto::BaseApiResponse &&response,
+                                              drogon::HttpStatusCode status = drogon::k200OK) {
+        return toResponse(static_cast<const dto::BaseApiResponse &>(response), status);
     }
 
     inline drogon::HttpResponsePtr jsonGuard() {
