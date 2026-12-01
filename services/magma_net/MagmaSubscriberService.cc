@@ -250,7 +250,7 @@ namespace data_support::services {
                 "AND ($2='' OR s.status=$2) "
                 "AND ($3='' OR lower(COALESCE(s.msisdn,'')) LIKE $4 OR lower(COALESCE(s.full_name,'')) LIKE $4) "
                 "ORDER BY s.created_at DESC LIMIT $5 OFFSET $6",
-                businessId, status, query, pattern, pageSize, offset);
+                businessId, status, query, pattern, sqlInt(pageSize), sqlInt(offset));
 
             auto total = co_await db->execSqlCoro(
                 "SELECT COUNT(*) AS count FROM magma_subscribers WHERE business_id=$1 "
@@ -353,7 +353,7 @@ namespace data_support::services {
                 "FROM magma_sessions s JOIN magma_zones z ON z.id=s.zone_id "
                 "WHERE s.subscriber_id=$1 AND s.business_id=$2 "
                 "ORDER BY s.started_at DESC LIMIT $3 OFFSET $4",
-                subscriberId, businessId, pageSize, (pageNo - 1) * pageSize);
+                subscriberId, businessId, sqlInt(pageSize), sqlInt((pageNo - 1) * pageSize));
             co_return okResponse("Subscriber sessions", rowsToJson(rows));
         } catch (const std::exception &e) {
             LOG_ERROR << "[MagmaNet] getSubscriberSessions error: " << e.what();

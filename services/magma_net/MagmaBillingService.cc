@@ -147,7 +147,8 @@ namespace data_support::services {
                 "NULLIF($14,'')::uuid, NULLIF($15,'')::uuid, NULLIF($16,'')::uuid) "
                 "RETURNING id, radius_username, expires_at",
                 subscriptionId, businessId, subscriberId, planId, zoneId, radiusUsername,
-                secretCipher, durationMinutes, capMb, planType, durationMinutes, validityDays,
+                secretCipher, sqlInt(durationMinutes), sqlInt(capMb), planType,
+                sqlInt(durationMinutes), sqlInt(validityDays),
                 toJsonString(snapshot), paymentId, voucherId, agentId);
 
             co_await db->execSqlCoro(
@@ -237,7 +238,7 @@ namespace data_support::services {
                 "VALUES ($1,$2,$3,$4,$5::macaddr, NULLIF($6,'')::inet, NULLIF($7,''), $8,$9,'NEW', "
                 "now() + ($10 * interval '1 second'))",
                 intentId, businessId, zoneId, planId, dto.mac, dto.ip, dto.msisdn, subscriberId,
-                transactionId, MagmaSettings::instance().checkoutTtlSeconds);
+                transactionId, sqlInt(MagmaSettings::instance().checkoutTtlSeconds));
 
             const bool taxInclusive = planRows[0]["tax_inclusive"].isNull()
                                           ? true
@@ -819,7 +820,7 @@ namespace data_support::services {
                 "AND t.created_at >= COALESCE(NULLIF($3,'')::timestamptz, now() - interval '90 days') "
                 "AND t.created_at <= COALESCE(NULLIF($4,'')::timestamptz, now()) "
                 "ORDER BY t.created_at DESC LIMIT $5 OFFSET $6",
-                businessId, status, from, to, pageSize, (pageNo - 1) * pageSize);
+                businessId, status, from, to, sqlInt(pageSize), sqlInt((pageNo - 1) * pageSize));
 
             auto total = co_await db->execSqlCoro(
                 "SELECT COUNT(*) AS count FROM magma_transactions WHERE business_id=$1 "

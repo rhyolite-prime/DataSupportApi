@@ -131,7 +131,7 @@ namespace data_support::services {
                 "FROM magma_zones z WHERE z.business_id=$1 "
                 "AND ($2 = '' OR z.status = $2) "
                 "ORDER BY z.created_at DESC LIMIT $3 OFFSET $4",
-                businessId, status, pageSize, offset);
+                businessId, status, sqlInt(pageSize), sqlInt(offset));
 
             auto total = co_await db->execSqlCoro(
                 "SELECT COUNT(*) AS count FROM magma_zones WHERE business_id=$1 "

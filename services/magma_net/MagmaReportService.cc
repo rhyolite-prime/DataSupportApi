@@ -114,12 +114,12 @@ namespace data_support::services {
                 "SELECT date_trunc('day', created_at) AS bucket, COUNT(*) AS new_subscribers "
                 "FROM magma_subscribers WHERE business_id=$1 "
                 "AND created_at >= now() - ($2 * interval '1 day') GROUP BY 1 ORDER BY 1",
-                businessId, days);
+                businessId, sqlInt(days));
             auto churn = co_await db->execSqlCoro(
                 "SELECT date_trunc('day', updated_at) AS bucket, COUNT(*) AS churned "
                 "FROM magma_subscribers WHERE business_id=$1 AND status='CHURNED' "
                 "AND updated_at >= now() - ($2 * interval '1 day') GROUP BY 1 ORDER BY 1",
-                businessId, days);
+                businessId, sqlInt(days));
             auto totals = co_await db->execSqlCoro(
                 "SELECT COUNT(*) AS total, "
                 "COUNT(*) FILTER (WHERE status='ACTIVE') AS active, "

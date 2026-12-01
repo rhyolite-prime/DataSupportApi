@@ -73,11 +73,11 @@ namespace data_support::services {
                 "VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22) "
                 "RETURNING *",
                 id, businessId, dto.planCode, dto.name, dto.planType,
-                dto.durationMinutes, dto.dataCapMb, dto.fairUseCapMb,
-                dto.throttleDownKbps, dto.throttleUpKbps, dto.downKbps, dto.upKbps,
-                dto.burstDownKbps, dto.burstUpKbps, dto.deviceLimit, dto.price,
-                dto.wholesalePrice, dto.agentCommission, dto.taxInclusive,
-                dto.validityDays, dto.isPublic, dto.sortOrder);
+                sqlInt(dto.durationMinutes), sqlInt(dto.dataCapMb), sqlInt(dto.fairUseCapMb),
+                sqlInt(dto.throttleDownKbps), sqlInt(dto.throttleUpKbps), sqlInt(dto.downKbps),
+                sqlInt(dto.upKbps), sqlInt(dto.burstDownKbps), sqlInt(dto.burstUpKbps),
+                sqlInt(dto.deviceLimit), dto.price, dto.wholesalePrice, dto.agentCommission,
+                dto.taxInclusive, sqlInt(dto.validityDays), dto.isPublic, sqlInt(dto.sortOrder));
 
             co_await replaceZoneScope(id, dto.zoneIds);
             co_await magma::auditLog(businessId, "STAFF", "", "PLAN_CREATED", "magma_data_plans",
@@ -110,11 +110,12 @@ namespace data_support::services {
                 "tax_inclusive=$18, validity_days=$19, is_public=$20, sort_order=$21, "
                 "is_active=$22, updated_at=now() "
                 "WHERE id=$1 AND business_id=$2 RETURNING *",
-                planId, businessId, dto.name, dto.planType, dto.durationMinutes,
-                dto.dataCapMb, dto.fairUseCapMb, dto.throttleDownKbps, dto.throttleUpKbps,
-                dto.downKbps, dto.upKbps, dto.burstDownKbps, dto.burstUpKbps,
-                dto.deviceLimit, dto.price, dto.wholesalePrice, dto.agentCommission,
-                dto.taxInclusive, dto.validityDays, dto.isPublic, dto.sortOrder, true);
+                planId, businessId, dto.name, dto.planType, sqlInt(dto.durationMinutes),
+                sqlInt(dto.dataCapMb), sqlInt(dto.fairUseCapMb), sqlInt(dto.throttleDownKbps),
+                sqlInt(dto.throttleUpKbps), sqlInt(dto.downKbps), sqlInt(dto.upKbps),
+                sqlInt(dto.burstDownKbps), sqlInt(dto.burstUpKbps), sqlInt(dto.deviceLimit),
+                dto.price, dto.wholesalePrice, dto.agentCommission, dto.taxInclusive,
+                sqlInt(dto.validityDays), dto.isPublic, sqlInt(dto.sortOrder), true);
 
             if (rows.empty()) {
                 co_return errorResponse("Plan not found");
