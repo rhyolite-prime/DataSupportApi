@@ -72,6 +72,13 @@ class MagmaSubscribers
         static const std::string _last_seen_at;
         static const std::string _created_at;
         static const std::string _updated_at;
+        static const std::string _password_hash;
+        static const std::string _password_set_at;
+        static const std::string _failed_logins;
+        static const std::string _locked_until;
+        static const std::string _otp_hash;
+        static const std::string _otp_expires_at;
+        static const std::string _otp_attempts;
 
     };
 
@@ -345,9 +352,72 @@ class MagmaSubscribers
     ///Set the value of the column updated_at
     void setUpdatedAt(const ::trantor::Date &pUpdatedAt) noexcept;
 
+    /**  For column password_hash  */
+    ///Get the value of the column password_hash, returns the default value if the column is null
+    const std::string &getValueOfPasswordHash() const noexcept;
+    ///Return a shared_ptr object pointing to the column const value, or an empty shared_ptr object if the column is null
+    const std::shared_ptr<std::string> &getPasswordHash() const noexcept;
+    ///Set the value of the column password_hash
+    void setPasswordHash(const std::string &pPasswordHash) noexcept;
+    void setPasswordHash(std::string &&pPasswordHash) noexcept;
+    void setPasswordHashToNull() noexcept;
+
+    /**  For column password_set_at  */
+    ///Get the value of the column password_set_at, returns the default value if the column is null
+    const ::trantor::Date &getValueOfPasswordSetAt() const noexcept;
+    ///Return a shared_ptr object pointing to the column const value, or an empty shared_ptr object if the column is null
+    const std::shared_ptr<::trantor::Date> &getPasswordSetAt() const noexcept;
+    ///Set the value of the column password_set_at
+    void setPasswordSetAt(const ::trantor::Date &pPasswordSetAt) noexcept;
+    void setPasswordSetAtToNull() noexcept;
+
+    /**  For column failed_logins  */
+    ///Get the value of the column failed_logins, returns the default value if the column is null
+    const short &getValueOfFailedLogins() const noexcept;
+    ///Return a shared_ptr object pointing to the column const value, or an empty shared_ptr object if the column is null
+    const std::shared_ptr<short> &getFailedLogins() const noexcept;
+    ///Set the value of the column failed_logins
+    void setFailedLogins(const short &pFailedLogins) noexcept;
+
+    /**  For column locked_until  */
+    ///Get the value of the column locked_until, returns the default value if the column is null
+    const ::trantor::Date &getValueOfLockedUntil() const noexcept;
+    ///Return a shared_ptr object pointing to the column const value, or an empty shared_ptr object if the column is null
+    const std::shared_ptr<::trantor::Date> &getLockedUntil() const noexcept;
+    ///Set the value of the column locked_until
+    void setLockedUntil(const ::trantor::Date &pLockedUntil) noexcept;
+    void setLockedUntilToNull() noexcept;
+
+    /**  For column otp_hash  */
+    ///Get the value of the column otp_hash, returns the default value if the column is null
+    const std::string &getValueOfOtpHash() const noexcept;
+    ///Return a shared_ptr object pointing to the column const value, or an empty shared_ptr object if the column is null
+    const std::shared_ptr<std::string> &getOtpHash() const noexcept;
+    ///Set the value of the column otp_hash
+    void setOtpHash(const std::string &pOtpHash) noexcept;
+    void setOtpHash(std::string &&pOtpHash) noexcept;
+    void setOtpHashToNull() noexcept;
+
+    /**  For column otp_expires_at  */
+    ///Get the value of the column otp_expires_at, returns the default value if the column is null
+    const ::trantor::Date &getValueOfOtpExpiresAt() const noexcept;
+    ///Return a shared_ptr object pointing to the column const value, or an empty shared_ptr object if the column is null
+    const std::shared_ptr<::trantor::Date> &getOtpExpiresAt() const noexcept;
+    ///Set the value of the column otp_expires_at
+    void setOtpExpiresAt(const ::trantor::Date &pOtpExpiresAt) noexcept;
+    void setOtpExpiresAtToNull() noexcept;
+
+    /**  For column otp_attempts  */
+    ///Get the value of the column otp_attempts, returns the default value if the column is null
+    const short &getValueOfOtpAttempts() const noexcept;
+    ///Return a shared_ptr object pointing to the column const value, or an empty shared_ptr object if the column is null
+    const std::shared_ptr<short> &getOtpAttempts() const noexcept;
+    ///Set the value of the column otp_attempts
+    void setOtpAttempts(const short &pOtpAttempts) noexcept;
 
 
-    static size_t getColumnNumber() noexcept {  return 23;  }
+
+    static size_t getColumnNumber() noexcept {  return 30;  }
     static const std::string &getColumnName(size_t index) noexcept(false);
 
     Json::Value toJson() const;
@@ -398,6 +468,13 @@ class MagmaSubscribers
     std::shared_ptr<::trantor::Date> lastSeenAt_;
     std::shared_ptr<::trantor::Date> createdAt_;
     std::shared_ptr<::trantor::Date> updatedAt_;
+    std::shared_ptr<std::string> passwordHash_;
+    std::shared_ptr<::trantor::Date> passwordSetAt_;
+    std::shared_ptr<short> failedLogins_;
+    std::shared_ptr<::trantor::Date> lockedUntil_;
+    std::shared_ptr<std::string> otpHash_;
+    std::shared_ptr<::trantor::Date> otpExpiresAt_;
+    std::shared_ptr<short> otpAttempts_;
 
     struct MetaData
     {
@@ -410,7 +487,7 @@ class MagmaSubscribers
         const bool notNull_;
     };
     static const std::vector<MetaData> metaData_;
-    bool dirtyFlag_[23]={ false };
+    bool dirtyFlag_[30]={ false };
   public:
     static const std::string &sqlForFindingByPrimaryKey()
     {
@@ -576,6 +653,50 @@ class MagmaSubscribers
         ++parametersCount;
 
         if(!dirtyFlag_[22])
+        {
+            needSelection=true;
+        }
+
+        if(dirtyFlag_[23])
+        {
+            sql += "password_hash,";
+            ++parametersCount;
+        }
+
+        if(dirtyFlag_[24])
+        {
+            sql += "password_set_at,";
+            ++parametersCount;
+        }
+        sql += "failed_logins,";
+        ++parametersCount;
+
+        if(!dirtyFlag_[25])
+        {
+            needSelection=true;
+        }
+
+        if(dirtyFlag_[26])
+        {
+            sql += "locked_until,";
+            ++parametersCount;
+        }
+
+        if(dirtyFlag_[27])
+        {
+            sql += "otp_hash,";
+            ++parametersCount;
+        }
+
+        if(dirtyFlag_[28])
+        {
+            sql += "otp_expires_at,";
+            ++parametersCount;
+        }
+        sql += "otp_attempts,";
+        ++parametersCount;
+
+        if(!dirtyFlag_[29])
         {
             needSelection=true;
         }
@@ -800,6 +921,72 @@ class MagmaSubscribers
         }
 
         if(dirtyFlag_[22])
+        {
+
+            n = snprintf(placeholderStr,sizeof(placeholderStr),"$%d,",placeholder++);
+            sql.append(placeholderStr, n);
+
+        }
+
+        else
+        {
+            sql +="default,";
+        }
+
+        if(dirtyFlag_[23])
+        {
+
+            n = snprintf(placeholderStr,sizeof(placeholderStr),"$%d,",placeholder++);
+            sql.append(placeholderStr, n);
+
+        }
+
+        if(dirtyFlag_[24])
+        {
+
+            n = snprintf(placeholderStr,sizeof(placeholderStr),"$%d,",placeholder++);
+            sql.append(placeholderStr, n);
+
+        }
+
+        if(dirtyFlag_[25])
+        {
+
+            n = snprintf(placeholderStr,sizeof(placeholderStr),"$%d,",placeholder++);
+            sql.append(placeholderStr, n);
+
+        }
+
+        else
+        {
+            sql +="default,";
+        }
+
+        if(dirtyFlag_[26])
+        {
+
+            n = snprintf(placeholderStr,sizeof(placeholderStr),"$%d,",placeholder++);
+            sql.append(placeholderStr, n);
+
+        }
+
+        if(dirtyFlag_[27])
+        {
+
+            n = snprintf(placeholderStr,sizeof(placeholderStr),"$%d,",placeholder++);
+            sql.append(placeholderStr, n);
+
+        }
+
+        if(dirtyFlag_[28])
+        {
+
+            n = snprintf(placeholderStr,sizeof(placeholderStr),"$%d,",placeholder++);
+            sql.append(placeholderStr, n);
+
+        }
+
+        if(dirtyFlag_[29])
         {
 
             n = snprintf(placeholderStr,sizeof(placeholderStr),"$%d,",placeholder++);

@@ -57,6 +57,19 @@ namespace data_support::constants {
         REVERSAL = 4,
     };
 
+    enum DataPlanType
+    {
+        VOLUME = 1,
+        UNLIMITED = 2,
+    };
+
+    enum SubscriberType
+    {
+        WALK_IN = 1,
+        RESIDENTIAL = 2,
+        BUSINESS = 3,
+    };
+
 }
 
 

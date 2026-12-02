@@ -21,6 +21,8 @@ using namespace drogon_model::DataSupportDb;
 
 const std::string MagmaOutbox::Cols::_id = "\"id\"";
 
+const std::string MagmaOutbox::Cols::_business_id = "\"business_id\"";
+
 const std::string MagmaOutbox::Cols::_event_type = "\"event_type\"";
 
 const std::string MagmaOutbox::Cols::_aggregate_id = "\"aggregate_id\"";
@@ -49,6 +51,7 @@ const std::string MagmaOutbox::tableName = "\"magma_outbox\"";
 
 const std::vector<typename MagmaOutbox::MetaData> MagmaOutbox::metaData_={
 {"id","int64_t","bigint",8,1,1,1},
+{"business_id","std::string","uuid",0,0,0,0},
 {"event_type","std::string","character varying",48,0,0,1},
 {"aggregate_id","std::string","uuid",0,0,0,0},
 {"payload","std::string","jsonb",0,0,0,1},
@@ -74,6 +77,13 @@ MagmaOutbox::MagmaOutbox(const Row &r, const ssize_t indexOffset) noexcept
         {
 
             id_=std::make_shared<int64_t>(r["id"].as<int64_t>());
+
+        }
+
+        if(!r["business_id"].isNull())
+        {
+
+            businessId_=std::make_shared<std::string>(r["business_id"].as<std::string>());
 
         }
 
@@ -195,7 +205,7 @@ MagmaOutbox::MagmaOutbox(const Row &r, const ssize_t indexOffset) noexcept
     else
     {
         size_t offset = (size_t)indexOffset;
-        if(offset + 10 > r.size())
+        if(offset + 11 > r.size())
         {
             LOG_FATAL << "Invalid SQL result for this model";
             return;
@@ -214,7 +224,7 @@ MagmaOutbox::MagmaOutbox(const Row &r, const ssize_t indexOffset) noexcept
         if(!r[index].isNull())
         {
 
-            eventType_=std::make_shared<std::string>(r[index].as<std::string>());
+            businessId_=std::make_shared<std::string>(r[index].as<std::string>());
 
         }
 
@@ -222,7 +232,7 @@ MagmaOutbox::MagmaOutbox(const Row &r, const ssize_t indexOffset) noexcept
         if(!r[index].isNull())
         {
 
-            aggregateId_=std::make_shared<std::string>(r[index].as<std::string>());
+            eventType_=std::make_shared<std::string>(r[index].as<std::string>());
 
         }
 
@@ -230,7 +240,7 @@ MagmaOutbox::MagmaOutbox(const Row &r, const ssize_t indexOffset) noexcept
         if(!r[index].isNull())
         {
 
-            payload_=std::make_shared<std::string>(r[index].as<std::string>());
+            aggregateId_=std::make_shared<std::string>(r[index].as<std::string>());
 
         }
 
@@ -238,7 +248,7 @@ MagmaOutbox::MagmaOutbox(const Row &r, const ssize_t indexOffset) noexcept
         if(!r[index].isNull())
         {
 
-            status_=std::make_shared<std::string>(r[index].as<std::string>());
+            payload_=std::make_shared<std::string>(r[index].as<std::string>());
 
         }
 
@@ -246,11 +256,19 @@ MagmaOutbox::MagmaOutbox(const Row &r, const ssize_t indexOffset) noexcept
         if(!r[index].isNull())
         {
 
-            attempts_=std::make_shared<short>(r[index].as<short>());
+            status_=std::make_shared<std::string>(r[index].as<std::string>());
 
         }
 
         index = offset + 6;
+        if(!r[index].isNull())
+        {
+
+            attempts_=std::make_shared<short>(r[index].as<short>());
+
+        }
+
+        index = offset + 7;
         if(!r[index].isNull())
         {
             auto timeStr = r[index].as<std::string>();
@@ -275,7 +293,7 @@ MagmaOutbox::MagmaOutbox(const Row &r, const ssize_t indexOffset) noexcept
             }
         }
 
-        index = offset + 7;
+        index = offset + 8;
         if(!r[index].isNull())
         {
 
@@ -283,7 +301,7 @@ MagmaOutbox::MagmaOutbox(const Row &r, const ssize_t indexOffset) noexcept
 
         }
 
-        index = offset + 8;
+        index = offset + 9;
         if(!r[index].isNull())
         {
             auto timeStr = r[index].as<std::string>();
@@ -308,7 +326,7 @@ MagmaOutbox::MagmaOutbox(const Row &r, const ssize_t indexOffset) noexcept
             }
         }
 
-        index = offset + 9;
+        index = offset + 10;
         if(!r[index].isNull())
         {
             auto timeStr = r[index].as<std::string>();
@@ -339,7 +357,7 @@ MagmaOutbox::MagmaOutbox(const Row &r, const ssize_t indexOffset) noexcept
 
 MagmaOutbox::MagmaOutbox(const Json::Value &pJson, const std::vector<std::string> &pMasqueradingVector) noexcept(false)
 {
-    if(pMasqueradingVector.size() != 10)
+    if(pMasqueradingVector.size() != 11)
     {
         LOG_ERROR << "Bad masquerading vector";
         return;
@@ -359,7 +377,7 @@ MagmaOutbox::MagmaOutbox(const Json::Value &pJson, const std::vector<std::string
         dirtyFlag_[1] = true;
         if(!pJson[pMasqueradingVector[1]].isNull())
         {
-            eventType_=std::make_shared<std::string>(pJson[pMasqueradingVector[1]].asString());
+            businessId_=std::make_shared<std::string>(pJson[pMasqueradingVector[1]].asString());
         }
     }
 
@@ -368,7 +386,7 @@ MagmaOutbox::MagmaOutbox(const Json::Value &pJson, const std::vector<std::string
         dirtyFlag_[2] = true;
         if(!pJson[pMasqueradingVector[2]].isNull())
         {
-            aggregateId_=std::make_shared<std::string>(pJson[pMasqueradingVector[2]].asString());
+            eventType_=std::make_shared<std::string>(pJson[pMasqueradingVector[2]].asString());
         }
     }
 
@@ -377,7 +395,7 @@ MagmaOutbox::MagmaOutbox(const Json::Value &pJson, const std::vector<std::string
         dirtyFlag_[3] = true;
         if(!pJson[pMasqueradingVector[3]].isNull())
         {
-            payload_=std::make_shared<std::string>(pJson[pMasqueradingVector[3]].asString());
+            aggregateId_=std::make_shared<std::string>(pJson[pMasqueradingVector[3]].asString());
         }
     }
 
@@ -386,7 +404,7 @@ MagmaOutbox::MagmaOutbox(const Json::Value &pJson, const std::vector<std::string
         dirtyFlag_[4] = true;
         if(!pJson[pMasqueradingVector[4]].isNull())
         {
-            status_=std::make_shared<std::string>(pJson[pMasqueradingVector[4]].asString());
+            payload_=std::make_shared<std::string>(pJson[pMasqueradingVector[4]].asString());
         }
     }
 
@@ -395,7 +413,7 @@ MagmaOutbox::MagmaOutbox(const Json::Value &pJson, const std::vector<std::string
         dirtyFlag_[5] = true;
         if(!pJson[pMasqueradingVector[5]].isNull())
         {
-            attempts_=std::make_shared<short>((short)pJson[pMasqueradingVector[5]].asInt64());
+            status_=std::make_shared<std::string>(pJson[pMasqueradingVector[5]].asString());
         }
     }
 
@@ -404,7 +422,16 @@ MagmaOutbox::MagmaOutbox(const Json::Value &pJson, const std::vector<std::string
         dirtyFlag_[6] = true;
         if(!pJson[pMasqueradingVector[6]].isNull())
         {
-            auto timeStr = pJson[pMasqueradingVector[6]].asString();
+            attempts_=std::make_shared<short>((short)pJson[pMasqueradingVector[6]].asInt64());
+        }
+    }
+
+    if(!pMasqueradingVector[7].empty() && pJson.isMember(pMasqueradingVector[7]))
+    {
+        dirtyFlag_[7] = true;
+        if(!pJson[pMasqueradingVector[7]].isNull())
+        {
+            auto timeStr = pJson[pMasqueradingVector[7]].asString();
             struct tm stm;
             memset(&stm,0,sizeof(stm));
             stm.tm_isdst = -1;
@@ -427,21 +454,21 @@ MagmaOutbox::MagmaOutbox(const Json::Value &pJson, const std::vector<std::string
         }
     }
 
-    if(!pMasqueradingVector[7].empty() && pJson.isMember(pMasqueradingVector[7]))
-    {
-        dirtyFlag_[7] = true;
-        if(!pJson[pMasqueradingVector[7]].isNull())
-        {
-            lastError_=std::make_shared<std::string>(pJson[pMasqueradingVector[7]].asString());
-        }
-    }
-
     if(!pMasqueradingVector[8].empty() && pJson.isMember(pMasqueradingVector[8]))
     {
         dirtyFlag_[8] = true;
         if(!pJson[pMasqueradingVector[8]].isNull())
         {
-            auto timeStr = pJson[pMasqueradingVector[8]].asString();
+            lastError_=std::make_shared<std::string>(pJson[pMasqueradingVector[8]].asString());
+        }
+    }
+
+    if(!pMasqueradingVector[9].empty() && pJson.isMember(pMasqueradingVector[9]))
+    {
+        dirtyFlag_[9] = true;
+        if(!pJson[pMasqueradingVector[9]].isNull())
+        {
+            auto timeStr = pJson[pMasqueradingVector[9]].asString();
             struct tm stm;
             memset(&stm,0,sizeof(stm));
             stm.tm_isdst = -1;
@@ -464,12 +491,12 @@ MagmaOutbox::MagmaOutbox(const Json::Value &pJson, const std::vector<std::string
         }
     }
 
-    if(!pMasqueradingVector[9].empty() && pJson.isMember(pMasqueradingVector[9]))
+    if(!pMasqueradingVector[10].empty() && pJson.isMember(pMasqueradingVector[10]))
     {
-        dirtyFlag_[9] = true;
-        if(!pJson[pMasqueradingVector[9]].isNull())
+        dirtyFlag_[10] = true;
+        if(!pJson[pMasqueradingVector[10]].isNull())
         {
-            auto timeStr = pJson[pMasqueradingVector[9]].asString();
+            auto timeStr = pJson[pMasqueradingVector[10]].asString();
             struct tm stm;
             memset(&stm,0,sizeof(stm));
             stm.tm_isdst = -1;
@@ -506,9 +533,18 @@ MagmaOutbox::MagmaOutbox(const Json::Value &pJson) noexcept(false)
         }
     }
 
-    if(pJson.isMember("event_type"))
+    if(pJson.isMember("business_id"))
     {
         dirtyFlag_[1]=true;
+        if(!pJson["business_id"].isNull())
+        {
+            businessId_=std::make_shared<std::string>(pJson["business_id"].asString());
+        }
+    }
+
+    if(pJson.isMember("event_type"))
+    {
+        dirtyFlag_[2]=true;
         if(!pJson["event_type"].isNull())
         {
             eventType_=std::make_shared<std::string>(pJson["event_type"].asString());
@@ -517,7 +553,7 @@ MagmaOutbox::MagmaOutbox(const Json::Value &pJson) noexcept(false)
 
     if(pJson.isMember("aggregate_id"))
     {
-        dirtyFlag_[2]=true;
+        dirtyFlag_[3]=true;
         if(!pJson["aggregate_id"].isNull())
         {
             aggregateId_=std::make_shared<std::string>(pJson["aggregate_id"].asString());
@@ -526,7 +562,7 @@ MagmaOutbox::MagmaOutbox(const Json::Value &pJson) noexcept(false)
 
     if(pJson.isMember("payload"))
     {
-        dirtyFlag_[3]=true;
+        dirtyFlag_[4]=true;
         if(!pJson["payload"].isNull())
         {
             payload_=std::make_shared<std::string>(pJson["payload"].asString());
@@ -535,7 +571,7 @@ MagmaOutbox::MagmaOutbox(const Json::Value &pJson) noexcept(false)
 
     if(pJson.isMember("status"))
     {
-        dirtyFlag_[4]=true;
+        dirtyFlag_[5]=true;
         if(!pJson["status"].isNull())
         {
             status_=std::make_shared<std::string>(pJson["status"].asString());
@@ -544,7 +580,7 @@ MagmaOutbox::MagmaOutbox(const Json::Value &pJson) noexcept(false)
 
     if(pJson.isMember("attempts"))
     {
-        dirtyFlag_[5]=true;
+        dirtyFlag_[6]=true;
         if(!pJson["attempts"].isNull())
         {
             attempts_=std::make_shared<short>((short)pJson["attempts"].asInt64());
@@ -553,7 +589,7 @@ MagmaOutbox::MagmaOutbox(const Json::Value &pJson) noexcept(false)
 
     if(pJson.isMember("next_attempt_at"))
     {
-        dirtyFlag_[6]=true;
+        dirtyFlag_[7]=true;
         if(!pJson["next_attempt_at"].isNull())
         {
             auto timeStr = pJson["next_attempt_at"].asString();
@@ -581,7 +617,7 @@ MagmaOutbox::MagmaOutbox(const Json::Value &pJson) noexcept(false)
 
     if(pJson.isMember("last_error"))
     {
-        dirtyFlag_[7]=true;
+        dirtyFlag_[8]=true;
         if(!pJson["last_error"].isNull())
         {
             lastError_=std::make_shared<std::string>(pJson["last_error"].asString());
@@ -590,7 +626,7 @@ MagmaOutbox::MagmaOutbox(const Json::Value &pJson) noexcept(false)
 
     if(pJson.isMember("created_at"))
     {
-        dirtyFlag_[8]=true;
+        dirtyFlag_[9]=true;
         if(!pJson["created_at"].isNull())
         {
             auto timeStr = pJson["created_at"].asString();
@@ -618,7 +654,7 @@ MagmaOutbox::MagmaOutbox(const Json::Value &pJson) noexcept(false)
 
     if(pJson.isMember("processed_at"))
     {
-        dirtyFlag_[9]=true;
+        dirtyFlag_[10]=true;
         if(!pJson["processed_at"].isNull())
         {
             auto timeStr = pJson["processed_at"].asString();
@@ -649,7 +685,7 @@ MagmaOutbox::MagmaOutbox(const Json::Value &pJson) noexcept(false)
 void MagmaOutbox::updateByMasqueradedJson(const Json::Value &pJson,
                                             const std::vector<std::string> &pMasqueradingVector) noexcept(false)
 {
-    if(pMasqueradingVector.size() != 10)
+    if(pMasqueradingVector.size() != 11)
     {
         LOG_ERROR << "Bad masquerading vector";
         return;
@@ -668,7 +704,7 @@ void MagmaOutbox::updateByMasqueradedJson(const Json::Value &pJson,
         dirtyFlag_[1] = true;
         if(!pJson[pMasqueradingVector[1]].isNull())
         {
-            eventType_=std::make_shared<std::string>(pJson[pMasqueradingVector[1]].asString());
+            businessId_=std::make_shared<std::string>(pJson[pMasqueradingVector[1]].asString());
         }
     }
 
@@ -677,7 +713,7 @@ void MagmaOutbox::updateByMasqueradedJson(const Json::Value &pJson,
         dirtyFlag_[2] = true;
         if(!pJson[pMasqueradingVector[2]].isNull())
         {
-            aggregateId_=std::make_shared<std::string>(pJson[pMasqueradingVector[2]].asString());
+            eventType_=std::make_shared<std::string>(pJson[pMasqueradingVector[2]].asString());
         }
     }
 
@@ -686,7 +722,7 @@ void MagmaOutbox::updateByMasqueradedJson(const Json::Value &pJson,
         dirtyFlag_[3] = true;
         if(!pJson[pMasqueradingVector[3]].isNull())
         {
-            payload_=std::make_shared<std::string>(pJson[pMasqueradingVector[3]].asString());
+            aggregateId_=std::make_shared<std::string>(pJson[pMasqueradingVector[3]].asString());
         }
     }
 
@@ -695,7 +731,7 @@ void MagmaOutbox::updateByMasqueradedJson(const Json::Value &pJson,
         dirtyFlag_[4] = true;
         if(!pJson[pMasqueradingVector[4]].isNull())
         {
-            status_=std::make_shared<std::string>(pJson[pMasqueradingVector[4]].asString());
+            payload_=std::make_shared<std::string>(pJson[pMasqueradingVector[4]].asString());
         }
     }
 
@@ -704,7 +740,7 @@ void MagmaOutbox::updateByMasqueradedJson(const Json::Value &pJson,
         dirtyFlag_[5] = true;
         if(!pJson[pMasqueradingVector[5]].isNull())
         {
-            attempts_=std::make_shared<short>((short)pJson[pMasqueradingVector[5]].asInt64());
+            status_=std::make_shared<std::string>(pJson[pMasqueradingVector[5]].asString());
         }
     }
 
@@ -713,7 +749,16 @@ void MagmaOutbox::updateByMasqueradedJson(const Json::Value &pJson,
         dirtyFlag_[6] = true;
         if(!pJson[pMasqueradingVector[6]].isNull())
         {
-            auto timeStr = pJson[pMasqueradingVector[6]].asString();
+            attempts_=std::make_shared<short>((short)pJson[pMasqueradingVector[6]].asInt64());
+        }
+    }
+
+    if(!pMasqueradingVector[7].empty() && pJson.isMember(pMasqueradingVector[7]))
+    {
+        dirtyFlag_[7] = true;
+        if(!pJson[pMasqueradingVector[7]].isNull())
+        {
+            auto timeStr = pJson[pMasqueradingVector[7]].asString();
             struct tm stm;
             memset(&stm,0,sizeof(stm));
             stm.tm_isdst = -1;
@@ -736,21 +781,21 @@ void MagmaOutbox::updateByMasqueradedJson(const Json::Value &pJson,
         }
     }
 
-    if(!pMasqueradingVector[7].empty() && pJson.isMember(pMasqueradingVector[7]))
-    {
-        dirtyFlag_[7] = true;
-        if(!pJson[pMasqueradingVector[7]].isNull())
-        {
-            lastError_=std::make_shared<std::string>(pJson[pMasqueradingVector[7]].asString());
-        }
-    }
-
     if(!pMasqueradingVector[8].empty() && pJson.isMember(pMasqueradingVector[8]))
     {
         dirtyFlag_[8] = true;
         if(!pJson[pMasqueradingVector[8]].isNull())
         {
-            auto timeStr = pJson[pMasqueradingVector[8]].asString();
+            lastError_=std::make_shared<std::string>(pJson[pMasqueradingVector[8]].asString());
+        }
+    }
+
+    if(!pMasqueradingVector[9].empty() && pJson.isMember(pMasqueradingVector[9]))
+    {
+        dirtyFlag_[9] = true;
+        if(!pJson[pMasqueradingVector[9]].isNull())
+        {
+            auto timeStr = pJson[pMasqueradingVector[9]].asString();
             struct tm stm;
             memset(&stm,0,sizeof(stm));
             stm.tm_isdst = -1;
@@ -773,12 +818,12 @@ void MagmaOutbox::updateByMasqueradedJson(const Json::Value &pJson,
         }
     }
 
-    if(!pMasqueradingVector[9].empty() && pJson.isMember(pMasqueradingVector[9]))
+    if(!pMasqueradingVector[10].empty() && pJson.isMember(pMasqueradingVector[10]))
     {
-        dirtyFlag_[9] = true;
-        if(!pJson[pMasqueradingVector[9]].isNull())
+        dirtyFlag_[10] = true;
+        if(!pJson[pMasqueradingVector[10]].isNull())
         {
-            auto timeStr = pJson[pMasqueradingVector[9]].asString();
+            auto timeStr = pJson[pMasqueradingVector[10]].asString();
             struct tm stm;
             memset(&stm,0,sizeof(stm));
             stm.tm_isdst = -1;
@@ -814,9 +859,18 @@ void MagmaOutbox::updateByJson(const Json::Value &pJson) noexcept(false)
         }
     }
 
-    if(pJson.isMember("event_type"))
+    if(pJson.isMember("business_id"))
     {
         dirtyFlag_[1] = true;
+        if(!pJson["business_id"].isNull())
+        {
+            businessId_=std::make_shared<std::string>(pJson["business_id"].asString());
+        }
+    }
+
+    if(pJson.isMember("event_type"))
+    {
+        dirtyFlag_[2] = true;
         if(!pJson["event_type"].isNull())
         {
             eventType_=std::make_shared<std::string>(pJson["event_type"].asString());
@@ -825,7 +879,7 @@ void MagmaOutbox::updateByJson(const Json::Value &pJson) noexcept(false)
 
     if(pJson.isMember("aggregate_id"))
     {
-        dirtyFlag_[2] = true;
+        dirtyFlag_[3] = true;
         if(!pJson["aggregate_id"].isNull())
         {
             aggregateId_=std::make_shared<std::string>(pJson["aggregate_id"].asString());
@@ -834,7 +888,7 @@ void MagmaOutbox::updateByJson(const Json::Value &pJson) noexcept(false)
 
     if(pJson.isMember("payload"))
     {
-        dirtyFlag_[3] = true;
+        dirtyFlag_[4] = true;
         if(!pJson["payload"].isNull())
         {
             payload_=std::make_shared<std::string>(pJson["payload"].asString());
@@ -843,7 +897,7 @@ void MagmaOutbox::updateByJson(const Json::Value &pJson) noexcept(false)
 
     if(pJson.isMember("status"))
     {
-        dirtyFlag_[4] = true;
+        dirtyFlag_[5] = true;
         if(!pJson["status"].isNull())
         {
             status_=std::make_shared<std::string>(pJson["status"].asString());
@@ -852,7 +906,7 @@ void MagmaOutbox::updateByJson(const Json::Value &pJson) noexcept(false)
 
     if(pJson.isMember("attempts"))
     {
-        dirtyFlag_[5] = true;
+        dirtyFlag_[6] = true;
         if(!pJson["attempts"].isNull())
         {
             attempts_=std::make_shared<short>((short)pJson["attempts"].asInt64());
@@ -861,7 +915,7 @@ void MagmaOutbox::updateByJson(const Json::Value &pJson) noexcept(false)
 
     if(pJson.isMember("next_attempt_at"))
     {
-        dirtyFlag_[6] = true;
+        dirtyFlag_[7] = true;
         if(!pJson["next_attempt_at"].isNull())
         {
             auto timeStr = pJson["next_attempt_at"].asString();
@@ -889,7 +943,7 @@ void MagmaOutbox::updateByJson(const Json::Value &pJson) noexcept(false)
 
     if(pJson.isMember("last_error"))
     {
-        dirtyFlag_[7] = true;
+        dirtyFlag_[8] = true;
         if(!pJson["last_error"].isNull())
         {
             lastError_=std::make_shared<std::string>(pJson["last_error"].asString());
@@ -898,7 +952,7 @@ void MagmaOutbox::updateByJson(const Json::Value &pJson) noexcept(false)
 
     if(pJson.isMember("created_at"))
     {
-        dirtyFlag_[8] = true;
+        dirtyFlag_[9] = true;
         if(!pJson["created_at"].isNull())
         {
             auto timeStr = pJson["created_at"].asString();
@@ -926,7 +980,7 @@ void MagmaOutbox::updateByJson(const Json::Value &pJson) noexcept(false)
 
     if(pJson.isMember("processed_at"))
     {
-        dirtyFlag_[9] = true;
+        dirtyFlag_[10] = true;
         if(!pJson["processed_at"].isNull())
         {
             auto timeStr = pJson["processed_at"].asString();
@@ -976,6 +1030,33 @@ const typename MagmaOutbox::PrimaryKeyType & MagmaOutbox::getPrimaryKey() const
     return *id_;
 }
 
+const std::string &MagmaOutbox::getValueOfBusinessId() const noexcept
+{
+    static const std::string defaultValue = std::string();
+    if(businessId_)
+        return *businessId_;
+    return defaultValue;
+}
+const std::shared_ptr<std::string> &MagmaOutbox::getBusinessId() const noexcept
+{
+    return businessId_;
+}
+void MagmaOutbox::setBusinessId(const std::string &pBusinessId) noexcept
+{
+    businessId_ = std::make_shared<std::string>(pBusinessId);
+    dirtyFlag_[1] = true;
+}
+void MagmaOutbox::setBusinessId(std::string &&pBusinessId) noexcept
+{
+    businessId_ = std::make_shared<std::string>(std::move(pBusinessId));
+    dirtyFlag_[1] = true;
+}
+void MagmaOutbox::setBusinessIdToNull() noexcept
+{
+    businessId_.reset();
+    dirtyFlag_[1] = true;
+}
+
 const std::string &MagmaOutbox::getValueOfEventType() const noexcept
 {
     static const std::string defaultValue = std::string();
@@ -990,12 +1071,12 @@ const std::shared_ptr<std::string> &MagmaOutbox::getEventType() const noexcept
 void MagmaOutbox::setEventType(const std::string &pEventType) noexcept
 {
     eventType_ = std::make_shared<std::string>(pEventType);
-    dirtyFlag_[1] = true;
+    dirtyFlag_[2] = true;
 }
 void MagmaOutbox::setEventType(std::string &&pEventType) noexcept
 {
     eventType_ = std::make_shared<std::string>(std::move(pEventType));
-    dirtyFlag_[1] = true;
+    dirtyFlag_[2] = true;
 }
 
 const std::string &MagmaOutbox::getValueOfAggregateId() const noexcept
@@ -1012,17 +1093,17 @@ const std::shared_ptr<std::string> &MagmaOutbox::getAggregateId() const noexcept
 void MagmaOutbox::setAggregateId(const std::string &pAggregateId) noexcept
 {
     aggregateId_ = std::make_shared<std::string>(pAggregateId);
-    dirtyFlag_[2] = true;
+    dirtyFlag_[3] = true;
 }
 void MagmaOutbox::setAggregateId(std::string &&pAggregateId) noexcept
 {
     aggregateId_ = std::make_shared<std::string>(std::move(pAggregateId));
-    dirtyFlag_[2] = true;
+    dirtyFlag_[3] = true;
 }
 void MagmaOutbox::setAggregateIdToNull() noexcept
 {
     aggregateId_.reset();
-    dirtyFlag_[2] = true;
+    dirtyFlag_[3] = true;
 }
 
 const std::string &MagmaOutbox::getValueOfPayload() const noexcept
@@ -1039,12 +1120,12 @@ const std::shared_ptr<std::string> &MagmaOutbox::getPayload() const noexcept
 void MagmaOutbox::setPayload(const std::string &pPayload) noexcept
 {
     payload_ = std::make_shared<std::string>(pPayload);
-    dirtyFlag_[3] = true;
+    dirtyFlag_[4] = true;
 }
 void MagmaOutbox::setPayload(std::string &&pPayload) noexcept
 {
     payload_ = std::make_shared<std::string>(std::move(pPayload));
-    dirtyFlag_[3] = true;
+    dirtyFlag_[4] = true;
 }
 
 const std::string &MagmaOutbox::getValueOfStatus() const noexcept
@@ -1061,12 +1142,12 @@ const std::shared_ptr<std::string> &MagmaOutbox::getStatus() const noexcept
 void MagmaOutbox::setStatus(const std::string &pStatus) noexcept
 {
     status_ = std::make_shared<std::string>(pStatus);
-    dirtyFlag_[4] = true;
+    dirtyFlag_[5] = true;
 }
 void MagmaOutbox::setStatus(std::string &&pStatus) noexcept
 {
     status_ = std::make_shared<std::string>(std::move(pStatus));
-    dirtyFlag_[4] = true;
+    dirtyFlag_[5] = true;
 }
 
 const short &MagmaOutbox::getValueOfAttempts() const noexcept
@@ -1083,7 +1164,7 @@ const std::shared_ptr<short> &MagmaOutbox::getAttempts() const noexcept
 void MagmaOutbox::setAttempts(const short &pAttempts) noexcept
 {
     attempts_ = std::make_shared<short>(pAttempts);
-    dirtyFlag_[5] = true;
+    dirtyFlag_[6] = true;
 }
 
 const ::trantor::Date &MagmaOutbox::getValueOfNextAttemptAt() const noexcept
@@ -1100,7 +1181,7 @@ const std::shared_ptr<::trantor::Date> &MagmaOutbox::getNextAttemptAt() const no
 void MagmaOutbox::setNextAttemptAt(const ::trantor::Date &pNextAttemptAt) noexcept
 {
     nextAttemptAt_ = std::make_shared<::trantor::Date>(pNextAttemptAt);
-    dirtyFlag_[6] = true;
+    dirtyFlag_[7] = true;
 }
 
 const std::string &MagmaOutbox::getValueOfLastError() const noexcept
@@ -1117,17 +1198,17 @@ const std::shared_ptr<std::string> &MagmaOutbox::getLastError() const noexcept
 void MagmaOutbox::setLastError(const std::string &pLastError) noexcept
 {
     lastError_ = std::make_shared<std::string>(pLastError);
-    dirtyFlag_[7] = true;
+    dirtyFlag_[8] = true;
 }
 void MagmaOutbox::setLastError(std::string &&pLastError) noexcept
 {
     lastError_ = std::make_shared<std::string>(std::move(pLastError));
-    dirtyFlag_[7] = true;
+    dirtyFlag_[8] = true;
 }
 void MagmaOutbox::setLastErrorToNull() noexcept
 {
     lastError_.reset();
-    dirtyFlag_[7] = true;
+    dirtyFlag_[8] = true;
 }
 
 const ::trantor::Date &MagmaOutbox::getValueOfCreatedAt() const noexcept
@@ -1144,7 +1225,7 @@ const std::shared_ptr<::trantor::Date> &MagmaOutbox::getCreatedAt() const noexce
 void MagmaOutbox::setCreatedAt(const ::trantor::Date &pCreatedAt) noexcept
 {
     createdAt_ = std::make_shared<::trantor::Date>(pCreatedAt);
-    dirtyFlag_[8] = true;
+    dirtyFlag_[9] = true;
 }
 
 const ::trantor::Date &MagmaOutbox::getValueOfProcessedAt() const noexcept
@@ -1161,12 +1242,12 @@ const std::shared_ptr<::trantor::Date> &MagmaOutbox::getProcessedAt() const noex
 void MagmaOutbox::setProcessedAt(const ::trantor::Date &pProcessedAt) noexcept
 {
     processedAt_ = std::make_shared<::trantor::Date>(pProcessedAt);
-    dirtyFlag_[9] = true;
+    dirtyFlag_[10] = true;
 }
 void MagmaOutbox::setProcessedAtToNull() noexcept
 {
     processedAt_.reset();
-    dirtyFlag_[9] = true;
+    dirtyFlag_[10] = true;
 }
 
 void MagmaOutbox::updateId(const uint64_t id)
@@ -1177,6 +1258,7 @@ void MagmaOutbox::updateId(const uint64_t id)
 const std::vector<std::string> &MagmaOutbox::insertColumns() noexcept
 {
     static const std::vector<std::string> inCols={
+        "business_id",
         "event_type",
         "aggregate_id",
         "payload",
@@ -1196,6 +1278,18 @@ void MagmaOutbox::outputArgs(drogon::orm::internal::SqlBinder &binder) const
 
     if(dirtyFlag_[1])
     {
+        if(getBusinessId())
+        {
+            binder << getValueOfBusinessId();
+        }
+        else
+        {
+            binder << nullptr;
+        }
+    }
+
+    if(dirtyFlag_[2])
+    {
         if(getEventType())
         {
             binder << getValueOfEventType();
@@ -1206,7 +1300,7 @@ void MagmaOutbox::outputArgs(drogon::orm::internal::SqlBinder &binder) const
         }
     }
 
-    if(dirtyFlag_[2])
+    if(dirtyFlag_[3])
     {
         if(getAggregateId())
         {
@@ -1218,7 +1312,7 @@ void MagmaOutbox::outputArgs(drogon::orm::internal::SqlBinder &binder) const
         }
     }
 
-    if(dirtyFlag_[3])
+    if(dirtyFlag_[4])
     {
         if(getPayload())
         {
@@ -1230,7 +1324,7 @@ void MagmaOutbox::outputArgs(drogon::orm::internal::SqlBinder &binder) const
         }
     }
 
-    if(dirtyFlag_[4])
+    if(dirtyFlag_[5])
     {
         if(getStatus())
         {
@@ -1242,7 +1336,7 @@ void MagmaOutbox::outputArgs(drogon::orm::internal::SqlBinder &binder) const
         }
     }
 
-    if(dirtyFlag_[5])
+    if(dirtyFlag_[6])
     {
         if(getAttempts())
         {
@@ -1254,7 +1348,7 @@ void MagmaOutbox::outputArgs(drogon::orm::internal::SqlBinder &binder) const
         }
     }
 
-    if(dirtyFlag_[6])
+    if(dirtyFlag_[7])
     {
         if(getNextAttemptAt())
         {
@@ -1266,7 +1360,7 @@ void MagmaOutbox::outputArgs(drogon::orm::internal::SqlBinder &binder) const
         }
     }
 
-    if(dirtyFlag_[7])
+    if(dirtyFlag_[8])
     {
         if(getLastError())
         {
@@ -1278,7 +1372,7 @@ void MagmaOutbox::outputArgs(drogon::orm::internal::SqlBinder &binder) const
         }
     }
 
-    if(dirtyFlag_[8])
+    if(dirtyFlag_[9])
     {
         if(getCreatedAt())
         {
@@ -1290,7 +1384,7 @@ void MagmaOutbox::outputArgs(drogon::orm::internal::SqlBinder &binder) const
         }
     }
 
-    if(dirtyFlag_[9])
+    if(dirtyFlag_[10])
     {
         if(getProcessedAt())
         {
@@ -1353,6 +1447,11 @@ const std::vector<std::string> MagmaOutbox::updateColumns() const
         ret.push_back(getColumnName(9));
     }
 
+    if(dirtyFlag_[10])
+    {
+        ret.push_back(getColumnName(10));
+    }
+
     return ret;
 }
 
@@ -1360,6 +1459,18 @@ void MagmaOutbox::updateArgs(drogon::orm::internal::SqlBinder &binder) const
 {
 
     if(dirtyFlag_[1])
+    {
+        if(getBusinessId())
+        {
+            binder << getValueOfBusinessId();
+        }
+        else
+        {
+            binder << nullptr;
+        }
+    }
+
+    if(dirtyFlag_[2])
     {
         if(getEventType())
         {
@@ -1371,7 +1482,7 @@ void MagmaOutbox::updateArgs(drogon::orm::internal::SqlBinder &binder) const
         }
     }
 
-    if(dirtyFlag_[2])
+    if(dirtyFlag_[3])
     {
         if(getAggregateId())
         {
@@ -1383,7 +1494,7 @@ void MagmaOutbox::updateArgs(drogon::orm::internal::SqlBinder &binder) const
         }
     }
 
-    if(dirtyFlag_[3])
+    if(dirtyFlag_[4])
     {
         if(getPayload())
         {
@@ -1395,7 +1506,7 @@ void MagmaOutbox::updateArgs(drogon::orm::internal::SqlBinder &binder) const
         }
     }
 
-    if(dirtyFlag_[4])
+    if(dirtyFlag_[5])
     {
         if(getStatus())
         {
@@ -1407,7 +1518,7 @@ void MagmaOutbox::updateArgs(drogon::orm::internal::SqlBinder &binder) const
         }
     }
 
-    if(dirtyFlag_[5])
+    if(dirtyFlag_[6])
     {
         if(getAttempts())
         {
@@ -1419,7 +1530,7 @@ void MagmaOutbox::updateArgs(drogon::orm::internal::SqlBinder &binder) const
         }
     }
 
-    if(dirtyFlag_[6])
+    if(dirtyFlag_[7])
     {
         if(getNextAttemptAt())
         {
@@ -1431,7 +1542,7 @@ void MagmaOutbox::updateArgs(drogon::orm::internal::SqlBinder &binder) const
         }
     }
 
-    if(dirtyFlag_[7])
+    if(dirtyFlag_[8])
     {
         if(getLastError())
         {
@@ -1443,7 +1554,7 @@ void MagmaOutbox::updateArgs(drogon::orm::internal::SqlBinder &binder) const
         }
     }
 
-    if(dirtyFlag_[8])
+    if(dirtyFlag_[9])
     {
         if(getCreatedAt())
         {
@@ -1455,7 +1566,7 @@ void MagmaOutbox::updateArgs(drogon::orm::internal::SqlBinder &binder) const
         }
     }
 
-    if(dirtyFlag_[9])
+    if(dirtyFlag_[10])
     {
         if(getProcessedAt())
         {
@@ -1481,6 +1592,17 @@ Json::Value MagmaOutbox::toJson() const
     else
     {
         ret["id"]=Json::Value();
+    }
+
+    if(getBusinessId())
+    {
+
+        ret["business_id"]=getValueOfBusinessId();
+
+    }
+    else
+    {
+        ret["business_id"]=Json::Value();
     }
 
     if(getEventType())
@@ -1594,7 +1716,7 @@ Json::Value MagmaOutbox::toMasqueradedJson(
     const std::vector<std::string> &pMasqueradingVector) const
 {
     Json::Value ret;
-    if(pMasqueradingVector.size() == 10)
+    if(pMasqueradingVector.size() == 11)
     {
 
         if(!pMasqueradingVector[0].empty())
@@ -1613,10 +1735,10 @@ Json::Value MagmaOutbox::toMasqueradedJson(
 
         if(!pMasqueradingVector[1].empty())
         {
-            if(getEventType())
+            if(getBusinessId())
             {
 
-                ret[pMasqueradingVector[1]]=getValueOfEventType();
+                ret[pMasqueradingVector[1]]=getValueOfBusinessId();
 
             }
             else
@@ -1627,10 +1749,10 @@ Json::Value MagmaOutbox::toMasqueradedJson(
 
         if(!pMasqueradingVector[2].empty())
         {
-            if(getAggregateId())
+            if(getEventType())
             {
 
-                ret[pMasqueradingVector[2]]=getValueOfAggregateId();
+                ret[pMasqueradingVector[2]]=getValueOfEventType();
 
             }
             else
@@ -1641,10 +1763,10 @@ Json::Value MagmaOutbox::toMasqueradedJson(
 
         if(!pMasqueradingVector[3].empty())
         {
-            if(getPayload())
+            if(getAggregateId())
             {
 
-                ret[pMasqueradingVector[3]]=getValueOfPayload();
+                ret[pMasqueradingVector[3]]=getValueOfAggregateId();
 
             }
             else
@@ -1655,10 +1777,10 @@ Json::Value MagmaOutbox::toMasqueradedJson(
 
         if(!pMasqueradingVector[4].empty())
         {
-            if(getStatus())
+            if(getPayload())
             {
 
-                ret[pMasqueradingVector[4]]=getValueOfStatus();
+                ret[pMasqueradingVector[4]]=getValueOfPayload();
 
             }
             else
@@ -1669,10 +1791,10 @@ Json::Value MagmaOutbox::toMasqueradedJson(
 
         if(!pMasqueradingVector[5].empty())
         {
-            if(getAttempts())
+            if(getStatus())
             {
 
-                ret[pMasqueradingVector[5]]=getValueOfAttempts();
+                ret[pMasqueradingVector[5]]=getValueOfStatus();
 
             }
             else
@@ -1683,10 +1805,10 @@ Json::Value MagmaOutbox::toMasqueradedJson(
 
         if(!pMasqueradingVector[6].empty())
         {
-            if(getNextAttemptAt())
+            if(getAttempts())
             {
 
-                ret[pMasqueradingVector[6]]=getNextAttemptAt()->toDbStringLocal();
+                ret[pMasqueradingVector[6]]=getValueOfAttempts();
 
             }
             else
@@ -1697,10 +1819,10 @@ Json::Value MagmaOutbox::toMasqueradedJson(
 
         if(!pMasqueradingVector[7].empty())
         {
-            if(getLastError())
+            if(getNextAttemptAt())
             {
 
-                ret[pMasqueradingVector[7]]=getValueOfLastError();
+                ret[pMasqueradingVector[7]]=getNextAttemptAt()->toDbStringLocal();
 
             }
             else
@@ -1711,10 +1833,10 @@ Json::Value MagmaOutbox::toMasqueradedJson(
 
         if(!pMasqueradingVector[8].empty())
         {
-            if(getCreatedAt())
+            if(getLastError())
             {
 
-                ret[pMasqueradingVector[8]]=getCreatedAt()->toDbStringLocal();
+                ret[pMasqueradingVector[8]]=getValueOfLastError();
 
             }
             else
@@ -1725,15 +1847,29 @@ Json::Value MagmaOutbox::toMasqueradedJson(
 
         if(!pMasqueradingVector[9].empty())
         {
-            if(getProcessedAt())
+            if(getCreatedAt())
             {
 
-                ret[pMasqueradingVector[9]]=getProcessedAt()->toDbStringLocal();
+                ret[pMasqueradingVector[9]]=getCreatedAt()->toDbStringLocal();
 
             }
             else
             {
                 ret[pMasqueradingVector[9]]=Json::Value();
+            }
+        }
+
+        if(!pMasqueradingVector[10].empty())
+        {
+            if(getProcessedAt())
+            {
+
+                ret[pMasqueradingVector[10]]=getProcessedAt()->toDbStringLocal();
+
+            }
+            else
+            {
+                ret[pMasqueradingVector[10]]=Json::Value();
             }
         }
 
@@ -1750,6 +1886,17 @@ Json::Value MagmaOutbox::toMasqueradedJson(
     else
     {
         ret["id"]=Json::Value();
+    }
+
+    if(getBusinessId())
+    {
+
+        ret["business_id"]=getValueOfBusinessId();
+
+    }
+    else
+    {
+        ret["business_id"]=Json::Value();
     }
 
     if(getEventType())
@@ -1863,9 +2010,15 @@ bool MagmaOutbox::validateJsonForCreation(const Json::Value &pJson, std::string 
             return false;
     }
 
+    if(pJson.isMember("business_id"))
+    {
+        if(!validJsonOfField(1, "business_id", pJson["business_id"], err, true))
+            return false;
+    }
+
     if(pJson.isMember("event_type"))
     {
-        if(!validJsonOfField(1, "event_type", pJson["event_type"], err, true))
+        if(!validJsonOfField(2, "event_type", pJson["event_type"], err, true))
             return false;
     }
 
@@ -1877,13 +2030,13 @@ bool MagmaOutbox::validateJsonForCreation(const Json::Value &pJson, std::string 
 
     if(pJson.isMember("aggregate_id"))
     {
-        if(!validJsonOfField(2, "aggregate_id", pJson["aggregate_id"], err, true))
+        if(!validJsonOfField(3, "aggregate_id", pJson["aggregate_id"], err, true))
             return false;
     }
 
     if(pJson.isMember("payload"))
     {
-        if(!validJsonOfField(3, "payload", pJson["payload"], err, true))
+        if(!validJsonOfField(4, "payload", pJson["payload"], err, true))
             return false;
     }
 
@@ -1895,37 +2048,37 @@ bool MagmaOutbox::validateJsonForCreation(const Json::Value &pJson, std::string 
 
     if(pJson.isMember("status"))
     {
-        if(!validJsonOfField(4, "status", pJson["status"], err, true))
+        if(!validJsonOfField(5, "status", pJson["status"], err, true))
             return false;
     }
 
     if(pJson.isMember("attempts"))
     {
-        if(!validJsonOfField(5, "attempts", pJson["attempts"], err, true))
+        if(!validJsonOfField(6, "attempts", pJson["attempts"], err, true))
             return false;
     }
 
     if(pJson.isMember("next_attempt_at"))
     {
-        if(!validJsonOfField(6, "next_attempt_at", pJson["next_attempt_at"], err, true))
+        if(!validJsonOfField(7, "next_attempt_at", pJson["next_attempt_at"], err, true))
             return false;
     }
 
     if(pJson.isMember("last_error"))
     {
-        if(!validJsonOfField(7, "last_error", pJson["last_error"], err, true))
+        if(!validJsonOfField(8, "last_error", pJson["last_error"], err, true))
             return false;
     }
 
     if(pJson.isMember("created_at"))
     {
-        if(!validJsonOfField(8, "created_at", pJson["created_at"], err, true))
+        if(!validJsonOfField(9, "created_at", pJson["created_at"], err, true))
             return false;
     }
 
     if(pJson.isMember("processed_at"))
     {
-        if(!validJsonOfField(9, "processed_at", pJson["processed_at"], err, true))
+        if(!validJsonOfField(10, "processed_at", pJson["processed_at"], err, true))
             return false;
     }
 
@@ -1935,7 +2088,7 @@ bool MagmaOutbox::validateMasqueradedJsonForCreation(const Json::Value &pJson,
                                                      const std::vector<std::string> &pMasqueradingVector,
                                                      std::string &err)
 {
-    if(pMasqueradingVector.size() != 10)
+    if(pMasqueradingVector.size() != 11)
     {
         err = "Bad masquerading vector";
         return false;
@@ -1960,12 +2113,6 @@ bool MagmaOutbox::validateMasqueradedJsonForCreation(const Json::Value &pJson,
                   return false;
           }
 
-        else
-        {
-            err="The " + pMasqueradingVector[1] + " column cannot be null";
-            return false;
-        }
-
       }
 
       if(!pMasqueradingVector[2].empty())
@@ -1975,6 +2122,12 @@ bool MagmaOutbox::validateMasqueradedJsonForCreation(const Json::Value &pJson,
               if(!validJsonOfField(2, pMasqueradingVector[2], pJson[pMasqueradingVector[2]], err, true))
                   return false;
           }
+
+        else
+        {
+            err="The " + pMasqueradingVector[2] + " column cannot be null";
+            return false;
+        }
 
       }
 
@@ -1986,12 +2139,6 @@ bool MagmaOutbox::validateMasqueradedJsonForCreation(const Json::Value &pJson,
                   return false;
           }
 
-        else
-        {
-            err="The " + pMasqueradingVector[3] + " column cannot be null";
-            return false;
-        }
-
       }
 
       if(!pMasqueradingVector[4].empty())
@@ -2001,6 +2148,12 @@ bool MagmaOutbox::validateMasqueradedJsonForCreation(const Json::Value &pJson,
               if(!validJsonOfField(4, pMasqueradingVector[4], pJson[pMasqueradingVector[4]], err, true))
                   return false;
           }
+
+        else
+        {
+            err="The " + pMasqueradingVector[4] + " column cannot be null";
+            return false;
+        }
 
       }
 
@@ -2054,6 +2207,16 @@ bool MagmaOutbox::validateMasqueradedJsonForCreation(const Json::Value &pJson,
 
       }
 
+      if(!pMasqueradingVector[10].empty())
+      {
+          if(pJson.isMember(pMasqueradingVector[10]))
+          {
+              if(!validJsonOfField(10, pMasqueradingVector[10], pJson[pMasqueradingVector[10]], err, true))
+                  return false;
+          }
+
+      }
+
     }
     catch(const Json::LogicError &e)
     {
@@ -2077,57 +2240,63 @@ bool MagmaOutbox::validateJsonForUpdate(const Json::Value &pJson, std::string &e
         return false;
     }
 
+    if(pJson.isMember("business_id"))
+    {
+        if(!validJsonOfField(1, "business_id", pJson["business_id"], err, false))
+            return false;
+    }
+
     if(pJson.isMember("event_type"))
     {
-        if(!validJsonOfField(1, "event_type", pJson["event_type"], err, false))
+        if(!validJsonOfField(2, "event_type", pJson["event_type"], err, false))
             return false;
     }
 
     if(pJson.isMember("aggregate_id"))
     {
-        if(!validJsonOfField(2, "aggregate_id", pJson["aggregate_id"], err, false))
+        if(!validJsonOfField(3, "aggregate_id", pJson["aggregate_id"], err, false))
             return false;
     }
 
     if(pJson.isMember("payload"))
     {
-        if(!validJsonOfField(3, "payload", pJson["payload"], err, false))
+        if(!validJsonOfField(4, "payload", pJson["payload"], err, false))
             return false;
     }
 
     if(pJson.isMember("status"))
     {
-        if(!validJsonOfField(4, "status", pJson["status"], err, false))
+        if(!validJsonOfField(5, "status", pJson["status"], err, false))
             return false;
     }
 
     if(pJson.isMember("attempts"))
     {
-        if(!validJsonOfField(5, "attempts", pJson["attempts"], err, false))
+        if(!validJsonOfField(6, "attempts", pJson["attempts"], err, false))
             return false;
     }
 
     if(pJson.isMember("next_attempt_at"))
     {
-        if(!validJsonOfField(6, "next_attempt_at", pJson["next_attempt_at"], err, false))
+        if(!validJsonOfField(7, "next_attempt_at", pJson["next_attempt_at"], err, false))
             return false;
     }
 
     if(pJson.isMember("last_error"))
     {
-        if(!validJsonOfField(7, "last_error", pJson["last_error"], err, false))
+        if(!validJsonOfField(8, "last_error", pJson["last_error"], err, false))
             return false;
     }
 
     if(pJson.isMember("created_at"))
     {
-        if(!validJsonOfField(8, "created_at", pJson["created_at"], err, false))
+        if(!validJsonOfField(9, "created_at", pJson["created_at"], err, false))
             return false;
     }
 
     if(pJson.isMember("processed_at"))
     {
-        if(!validJsonOfField(9, "processed_at", pJson["processed_at"], err, false))
+        if(!validJsonOfField(10, "processed_at", pJson["processed_at"], err, false))
             return false;
     }
 
@@ -2137,7 +2306,7 @@ bool MagmaOutbox::validateMasqueradedJsonForUpdate(const Json::Value &pJson,
                                                    const std::vector<std::string> &pMasqueradingVector,
                                                    std::string &err)
 {
-    if(pMasqueradingVector.size() != 10)
+    if(pMasqueradingVector.size() != 11)
     {
         err = "Bad masquerading vector";
         return false;
@@ -2210,6 +2379,12 @@ bool MagmaOutbox::validateMasqueradedJsonForUpdate(const Json::Value &pJson,
               return false;
       }
 
+      if(!pMasqueradingVector[10].empty() && pJson.isMember(pMasqueradingVector[10]))
+      {
+          if(!validJsonOfField(10, pMasqueradingVector[10], pJson[pMasqueradingVector[10]], err, false))
+              return false;
+      }
+
     }
     catch(const Json::LogicError &e)
     {
@@ -2253,6 +2428,21 @@ bool MagmaOutbox::validJsonOfField(size_t index,
 
             if(pJson.isNull())
             {
+                return true;
+            }
+
+            if(!pJson.isString())
+            {
+                err="Type error in the "+fieldName+" field";
+                return false;
+            }
+
+            break;
+
+        case 2:
+
+            if(pJson.isNull())
+            {
                 err="The " + fieldName + " column cannot be null";
                 return false;
             }
@@ -2273,27 +2463,11 @@ bool MagmaOutbox::validJsonOfField(size_t index,
 
             break;
 
-        case 2:
-
-            if(pJson.isNull())
-            {
-                return true;
-            }
-
-            if(!pJson.isString())
-            {
-                err="Type error in the "+fieldName+" field";
-                return false;
-            }
-
-            break;
-
         case 3:
 
             if(pJson.isNull())
             {
-                err="The " + fieldName + " column cannot be null";
-                return false;
+                return true;
             }
 
             if(!pJson.isString())
@@ -2318,6 +2492,22 @@ bool MagmaOutbox::validJsonOfField(size_t index,
                 return false;
             }
 
+            break;
+
+        case 5:
+
+            if(pJson.isNull())
+            {
+                err="The " + fieldName + " column cannot be null";
+                return false;
+            }
+
+            if(!pJson.isString())
+            {
+                err="Type error in the "+fieldName+" field";
+                return false;
+            }
+
             if(pJson.isString() && drogon::utils::utf8Length(pJson.asCString()) > 16)
             {
                 err="String length exceeds limit for the " +
@@ -2328,7 +2518,7 @@ bool MagmaOutbox::validJsonOfField(size_t index,
 
             break;
 
-        case 5:
+        case 6:
 
             if(pJson.isNull())
             {
@@ -2344,27 +2534,12 @@ bool MagmaOutbox::validJsonOfField(size_t index,
 
             break;
 
-        case 6:
+        case 7:
 
             if(pJson.isNull())
             {
                 err="The " + fieldName + " column cannot be null";
                 return false;
-            }
-
-            if(!pJson.isString())
-            {
-                err="Type error in the "+fieldName+" field";
-                return false;
-            }
-
-            break;
-
-        case 7:
-
-            if(pJson.isNull())
-            {
-                return true;
             }
 
             if(!pJson.isString())
@@ -2379,6 +2554,21 @@ bool MagmaOutbox::validJsonOfField(size_t index,
 
             if(pJson.isNull())
             {
+                return true;
+            }
+
+            if(!pJson.isString())
+            {
+                err="Type error in the "+fieldName+" field";
+                return false;
+            }
+
+            break;
+
+        case 9:
+
+            if(pJson.isNull())
+            {
                 err="The " + fieldName + " column cannot be null";
                 return false;
             }
@@ -2391,7 +2581,7 @@ bool MagmaOutbox::validJsonOfField(size_t index,
 
             break;
 
-        case 9:
+        case 10:
 
             if(pJson.isNull())
             {
