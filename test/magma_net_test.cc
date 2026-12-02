@@ -1,0 +1,247 @@
+//
+// MagmaNet — unit tests for the voucher/HMAC primitives.
+//
+// These deliberately avoid the database: they cover the pieces that are easy
+// to break silently (code normalisation, hash stability, token expiry).
+//
+
+#include <drogon/drogon_test.h>
+
+#include <string>
+
+#include "services/magma_net/MagmaAccountRules.h"
+#include "utils/HmacUtils.h"
+#include "utils/JsonUtils.h"
+#include "utils/PathUtils.h"
+#include "utils/QueryUtils.h"
+
+using data_support::utils::HmacUtils;
+using data_support::utils::QueryUtils;
+
+// Drogon decomposes an assertion into `Decomposer() <= expr`, which binds to the
+// leftmost comparison and yields a ComparsionResult. That type has no
+// `operator&&`, so an assertion like CHECK(a == 1 && b == "x") does not compile:
+//
+//   error: no match for 'operator&&' (operand types are
+//          'drogon::test::internal::ComparsionResult' and 'bool')
+//
+// Keep every assertion to a single comparison -- compare the whole container, or
+// split it in two (using REQUIRE for the first when the second would index into
+// it).
+
+DROGON_TEST(MagmaVoucherCodeNormalisation)
+{
+    CHECK(HmacUtils::normaliseVoucherCode("k7qm-3xzp-9wtd") == "K7QM3XZP9WTD");
+    CHECK(HmacUtils::normaliseVoucherCode(" K7QM 3XZP 9WTD ") == "K7QM3XZP9WTD");
+    // Crockford aliases: I/L -> 1, O -> 0, U -> V.
+    CHECK(HmacUtils::normaliseVoucherCode("ILOU") == "110V");
+    CHECK(HmacUtils::normaliseVoucherCode("").empty());
+}
+
+DROGON_TEST(MagmaVoucherCodeShape)
+{
+    const std::string code = HmacUtils::generateVoucherCode(3, 4);
+    CHECK(code.size() == 14u);  // 3 groups of 4 plus 2 dashes
+    CHECK(code[4] == '-');
+    CHECK(code[9] == '-');
+
+    const std::string normalised = HmacUtils::normaliseVoucherCode(code);
+    CHECK(normalised.size() == 12u);
+    for (char c : normalised) {
+        CHECK(std::string("0123456789ABCDEFGHJKMNPQRSTVWXYZ").find(c) != std::string::npos);
+    }
+
+    // Two generations must not collide in practice.
+    CHECK(HmacUtils::generateVoucherCode() != HmacUtils::generateVoucherCode());
+}
+
+DROGON_TEST(MagmaVoucherHashIsStable)
+{
+    const std::string key = "test-pepper";
+    const std::string a = HmacUtils::hmacSha256Hex(key, "K7QM3XZP9WTD");
+    const std::string b = HmacUtils::hmacSha256Hex(key, "K7QM3XZP9WTD");
+    const std::string c = HmacUtils::hmacSha256Hex("other-pepper", "K7QM3XZP9WTD");
+
+    CHECK(a == b);
+    CHECK(a != c);
+    CHECK(a.size() == 64u);
+    CHECK(HmacUtils::hmacSha256Hex(key, "K7QM3XZP9WTE") != a);
+}
+
+DROGON_TEST(MagmaSecureEquals)
+{
+    CHECK(HmacUtils::secureEquals("abc123", "abc123"));
+    CHECK(!HmacUtils::secureEquals("abc123", "abc124"));
+    CHECK(!HmacUtils::secureEquals("abc", "abcd"));
+    CHECK(HmacUtils::secureEquals("", ""));
+}
+
+DROGON_TEST(MagmaPortalTokenRoundTrip)
+{
+    const std::string key = "token-key";
+    const std::string token = HmacUtils::signToken(key, "biz-1", "sub-1", "AGENT", 3600);
+
+    const auto payload = HmacUtils::verifyToken(key, token);
+    CHECK(payload.valid);
+    CHECK(payload.businessId == "biz-1");
+    CHECK(payload.subjectId == "sub-1");
+    CHECK(payload.role == "AGENT");
+    CHECK(payload.expiresAt > HmacUtils::nowEpochSeconds());
+
+    const auto wrongKey = HmacUtils::verifyToken("another-key", token);
+    CHECK(!wrongKey.valid);
+
+    // Expired tokens must be rejected even with the right key.
+    const std::string expired = HmacUtils::signToken(key, "biz-1", "sub-1", "AGENT", -10);
+    CHECK(!HmacUtils::verifyToken(key, expired).valid);
+
+    // Tampering with the payload invalidates the signature.
+    std::string tampered = token;
+    tampered[0] = tampered[0] == 'A' ? 'B' : 'A';
+    CHECK(!HmacUtils::verifyToken(key, tampered).valid);
+}
+
+DROGON_TEST(MagmaHexRoundTrip)
+{
+    const std::string hex = HmacUtils::randomHex(8);
+    CHECK(hex.size() == 16u);
+    const auto bytes = HmacUtils::fromHex(hex);
+    CHECK(bytes.size() == 8u);
+    CHECK(HmacUtils::toHex(bytes) == hex);
+    CHECK(HmacUtils::fromHex("not-hex").empty());
+}
+
+DROGON_TEST(MagmaBase32IsCrockford)
+{
+    const std::vector<unsigned char> bytes = {0x00, 0x00, 0x00, 0x00, 0x00};
+    const std::string encoded = HmacUtils::base32Encode(bytes);
+    CHECK(encoded.find('I') == std::string::npos);
+    CHECK(encoded.find('L') == std::string::npos);
+    CHECK(encoded.find('O') == std::string::npos);
+    CHECK(encoded.find('U') == std::string::npos);
+}
+
+DROGON_TEST(MagmaPathNormalisation)
+{
+    using data_support::utils::normaliseRequestPath;
+
+    // A trailing slash must not become an empty route parameter: drogon compiles
+    // "{1}" into ([^/]*), so "/subscriptions/" otherwise matches the item route
+    // with an empty id ("invalid input syntax for type uuid: """).
+    CHECK(normaliseRequestPath("/api/v1/magma/admin/subscriptions/") ==
+          "/api/v1/magma/admin/subscriptions");
+    CHECK(normaliseRequestPath("/api/v1/magma/admin/subscriptions") ==
+          "/api/v1/magma/admin/subscriptions");
+    CHECK(normaliseRequestPath("/api/v1/magma/admin/subscriptions//") ==
+          "/api/v1/magma/admin/subscriptions");
+    CHECK(normaliseRequestPath("//api//v1//zones") == "/api/v1/zones");
+    CHECK(normaliseRequestPath("/api/v1/magma/admin/zones/abc/health/") ==
+          "/api/v1/magma/admin/zones/abc/health");
+
+    // The root and empty paths keep their meaning.
+    CHECK(normaliseRequestPath("/") == "/");
+    CHECK(normaliseRequestPath("") == "");
+}
+
+DROGON_TEST(MagmaRouteIdPredicates)
+{
+    using data_support::utils::isDigits;
+    using data_support::utils::isUuid;
+
+    CHECK(isUuid("22222222-2222-2222-2222-222222222222"));
+    CHECK(isUuid("fc08f356-2e47-d0fb-84b5-6cf23ceba67d"));
+    CHECK(!isUuid(""));
+    CHECK(!isUuid("abc"));
+    CHECK(!isUuid("22222222-2222-2222-2222-22222222222"));    // 35 chars
+    CHECK(!isUuid("22222222-2222-2222-2222-2222222222222"));  // 37 chars
+    CHECK(!isUuid("2222222x-2222-2222-2222-222222222222"));   // not hex
+    CHECK(!isUuid("22222222_2222_2222_2222_222222222222"));   // separators
+
+    // BIGSERIAL route ids (alerts, outbox) are digits, not UUIDs.
+    CHECK(isDigits("1"));
+    CHECK(isDigits("31976867"));
+    CHECK(!isDigits(""));
+    CHECK(!isDigits("12a"));
+    CHECK(!isDigits("-1"));
+}
+
+DROGON_TEST(MagmaResponseKeysAreCamelCase)
+{
+    using data_support::utils::JsonUtils;
+
+    // A row the way jsonRow() hands it over: column names, string values.
+    Json::Value row(Json::objectValue);
+    row["zone_code"] = "Z-TEST";
+    row["created_at"] = "2026-12-01T00:00:00Z";
+    row["status"] = "LIVE";
+    row["upstream_down_mbps"] = "25.00";
+    Json::Value counts(Json::objectValue);
+    counts["active_sessions"] = "3";
+    row["counts"] = counts;
+
+    const Json::Value converted = JsonUtils::convertKeysToCamelCaseDeep(row);
+    CHECK(converted.isMember("zoneCode"));
+    CHECK(!converted.isMember("zone_code"));
+    CHECK(converted["zoneCode"].asString() == "Z-TEST");
+    CHECK(converted["createdAt"].asString() == "2026-12-01T00:00:00Z");
+    CHECK(converted["upstreamDownMbps"].asString() == "25.00");
+    CHECK(converted["status"].asString() == "LIVE");          // single word unchanged
+    CHECK(converted["counts"]["activeSessions"].asString() == "3");
+
+    // JSON held as *text* (provider callbacks, plan snapshots) keeps its keys.
+    Json::Value opaque(Json::objectValue);
+    opaque["raw_callback"] = "{\"plan_id\":\"p1\"}";
+    const Json::Value opaqueConverted = JsonUtils::convertKeysToCamelCaseDeep(opaque);
+    CHECK(opaqueConverted["rawCallback"].asString() == "{\"plan_id\":\"p1\"}");
+
+    // Arrays of rows survive the walk.
+    Json::Value rows(Json::arrayValue);
+    rows.append(converted);
+    CHECK(JsonUtils::convertKeysToCamelCaseDeep(rows).size() == 1u);
+
+    // toCamelCase itself.
+    CHECK(JsonUtils::toCamelCase("plan_code") == "planCode");
+    CHECK(JsonUtils::toCamelCase("radius_secret_ciphertext") == "radiusSecretCiphertext");
+    CHECK(JsonUtils::toCamelCase("id") == "id");
+    CHECK(JsonUtils::toCamelCase("_id") == "id");
+    CHECK(JsonUtils::toCamelCase("a__b") == "aB");
+    CHECK(JsonUtils::toCamelCase("trail_") == "trail");
+}
+
+DROGON_TEST(MagmaPlanTypeFilterParsing)
+{
+    const std::vector<std::string> allowed{"TIME", "VOLUME", "UNLIMITED"};
+    std::vector<std::string> values;
+    std::string error;
+
+    // Absent or blank means "every plan type", not an error.
+    CHECK(QueryUtils::parseCsvEnum("", allowed, values, error, "planType"));
+    CHECK(values.empty());
+    CHECK(QueryUtils::parseCsvEnum("   ", allowed, values, error, "planType"));
+    CHECK(values.empty());
+    CHECK(QueryUtils::joinCsv(values).empty());
+
+    // One type, any case, surrounding spaces tolerated.
+    CHECK(QueryUtils::parseCsvEnum("VOLUME", allowed, values, error, "planType"));
+    CHECK(values == std::vector<std::string>{"VOLUME"});
+    CHECK(QueryUtils::parseCsvEnum("unlimited", allowed, values, error, "planType"));
+    CHECK(values == std::vector<std::string>{"UNLIMITED"});
+    CHECK(QueryUtils::parseCsvEnum(" Volume ", allowed, values, error, "planType"));
+    CHECK(values == std::vector<std::string>{"VOLUME"});
+
+    // Several types, deduplicated, order preserved; this is the SQL payload.
+    CHECK(QueryUtils::parseCsvEnum("volume, UNLIMITED", allowed, values, error, "planType"));
+    CHECK(QueryUtils::joinCsv(values) == "VOLUME,UNLIMITED");
+    CHECK(QueryUtils::parseCsvEnum("VOLUME,volume,VOLUME", allowed, values, error, "planType"));
+    CHECK(QueryUtils::joinCsv(values) == "VOLUME");
+    CHECK(QueryUtils::parseCsvEnum("VOLUME,,UNLIMITED,", allowed, values, error, "planType"));
+    CHECK(QueryUtils::joinCsv(values) == "VOLUME,UNLIMITED");
+
+    // Unknown types fail loudly so the endpoint can answer 400.
+    CHECK(!QueryUtils::parseCsvEnum("HYBRID", allowed, values, error, "planType"));
+    CHECK(error == "planType must be TIME, VOLUME or UNLIMITED (comma separated for more than one)");
+    CHECK(values.empty());
+    CHECK(!QueryUtils::parseCsvEnum("VOLUME,BOGUS", allowed, values, error, "planType"));
+    CHECK(values.empty());
+    CHECK(!QueryUtils::parseCsvEnum("VOLUME;UNLIMITED", allowed, values, error, "planType"));
+}

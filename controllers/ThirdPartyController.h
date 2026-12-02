@@ -18,6 +18,7 @@ class ThirdPartyController : public HttpController<ThirdPartyController>
   ADD_METHOD_TO(ThirdPartyController::getAccountBalance,std::string(PREFIX) + "smart-suite/get-account-balance", Post, Options);
   ADD_METHOD_TO(ThirdPartyController::initializeDepositViaUssd,std::string(PREFIX) + "smart-suite/initialize-deposit-via-ussd", Post, Options);
   ADD_METHOD_TO(ThirdPartyController::initializeDepositViaWebCheckout,std::string(PREFIX) + "smart-suite/initialize-deposit-via-web-checkout", Post, Options);
+  ADD_METHOD_TO(ThirdPartyController::getBanks,std::string(PREFIX) + "smart-suite/get-banks", Get, Options);
   ADD_METHOD_TO(ThirdPartyController::initializeFlexyWithdrawalToBank,std::string(PREFIX) + "smart-suite/initialize-flexy-withdrawal-to-bank", Post, Options);
   ADD_METHOD_TO(ThirdPartyController::initializeFlexyWithdrawalToMomo,std::string(PREFIX) + "smart-suite/initialize-flexy-withdrawal-to-momo", Post, Options);
   ADD_METHOD_TO(ThirdPartyController::interAccountTransfer,std::string(PREFIX) + "smart-suite/inter-account-transfer", Post, Options);
@@ -25,10 +26,6 @@ class ThirdPartyController : public HttpController<ThirdPartyController>
   ADD_METHOD_TO(ThirdPartyController::submitKiddyWithdrawalRequest,std::string(PREFIX) + "smart-suite/submit-kiddy-withdrawal-request", Post, Options);
   ADD_METHOD_TO(ThirdPartyController::submitSavingsWithdrawalRequest,std::string(PREFIX) + "smart-suite/submit-savings-withdrawal-request", Post, Options);
   ADD_METHOD_TO(ThirdPartyController::notifyLowPrepaidBalance, std::string(PREFIX) + "smart-suite/notify-low-prepaid-balance", Get, Options);
-
-  //ERP-POS
-  ADD_METHOD_TO(ThirdPartyController::getPosInventoryCategories, std::string(PREFIX) +"erp-pos/get-categories", Get, Options);
-  ADD_METHOD_TO(ThirdPartyController::getPosInventoryItems, std::string(PREFIX) +"erp-pos/get-items", Post, Options);
 
   //ERP-SCHOOL MANAGER
   ADD_METHOD_TO(ThirdPartyController::createMerchantAccount, std::string(PREFIX) + "erp-sm/create-merchant", Post, Options);
@@ -41,15 +38,16 @@ class ThirdPartyController : public HttpController<ThirdPartyController>
   ADD_METHOD_TO(ThirdPartyController::createMerchantAccount, std::string(PREFIX) + "erp-pr/create-merchant", Post, Options);
 
 
-
   //WAEC eVoucher
   ADD_METHOD_TO(ThirdPartyController::createMerchantAccount, std::string(PREFIX) + "waec/create-merchant", Post, Options);
+  ADD_METHOD_TO(ThirdPartyController::createMerchantAccount, std::string(PREFIX) + "waec/recover-voucher", Post, Options);
   ADD_METHOD_TO(ThirdPartyController::individualVoucherSale, std::string(PREFIX) + "waec/voucher-sale", Post, Options);
   ADD_METHOD_TO(ThirdPartyController::handleBulkVoucherSale, std::string(PREFIX) + "waec/bulk-voucher-sale", Post, Options);
   ADD_METHOD_TO(ThirdPartyController::handleAffiliateVoucherSale, std::string(PREFIX) + "waec/affiliate-voucher-sale", Post, Options);
   ADD_METHOD_TO(ThirdPartyController::getMerchantDashboardStats, std::string(PREFIX) + "waec/get-merchant-stats", Post, Options);
   ADD_METHOD_TO(ThirdPartyController::getMerchantTransactions, std::string(PREFIX) + "waec/get-merchant-transactions", Post, Options);
   ADD_METHOD_TO(ThirdPartyController::requestMerchantStatement, std::string(PREFIX) + "waec/request-merchant-statement", Post, Options);
+    //shared
 
   METHOD_LIST_END
 
@@ -59,6 +57,7 @@ class ThirdPartyController : public HttpController<ThirdPartyController>
   Task<HttpResponsePtr> getAccountBalance(HttpRequestPtr req);
   Task<HttpResponsePtr> initializeDepositViaUssd(HttpRequestPtr req);
   Task<HttpResponsePtr> initializeDepositViaWebCheckout(HttpRequestPtr req);
+  Task<HttpResponsePtr> getBanks(HttpRequestPtr req);
   Task<HttpResponsePtr> initializeFlexyWithdrawalToBank(HttpRequestPtr req);
   Task<HttpResponsePtr> initializeFlexyWithdrawalToMomo(HttpRequestPtr req);
   Task<HttpResponsePtr> interAccountTransfer(HttpRequestPtr req);
@@ -66,15 +65,9 @@ class ThirdPartyController : public HttpController<ThirdPartyController>
   Task<HttpResponsePtr> submitKiddyWithdrawalRequest(HttpRequestPtr req);
   Task<HttpResponsePtr> submitSavingsWithdrawalRequest(HttpRequestPtr req);
 
-  //ERP-SCHOOL MANAGER
-  Task<HttpResponsePtr> getPosInventoryCategories(HttpRequestPtr req);
-  Task<HttpResponsePtr> getPosInventoryItems(HttpRequestPtr req);
-
-
 
   //utils
   Task<HttpResponsePtr> notifyLowPrepaidBalance(HttpRequestPtr req);
-
 
     //waec vouchers
   Task<HttpResponsePtr> createMerchantAccount(HttpRequestPtr req);

@@ -19,7 +19,6 @@ add_executable(${PROJECT_NAME} main.cc
         services/waec_evoucher/WaecVoucherService.h
         services/smart_suite_banking/SmartSuiteBankingService.h
         services/auxillary/AuxiliaryService.h
-        services/flashx/FlashxService.h
         services/waec_evoucher/WaecVoucherService.cc
         services/business_account/BusinessAccountService.h
         services/business_account/BusinessAccountService.cc
@@ -64,28 +63,73 @@ add_executable(${PROJECT_NAME} main.cc
         services/turbo_ledger/TurboLedgerService.h
         services/turbo_ledger/TurboLedgerService.cc
         dto/turbo_ledger/CreateIndividualAccountDto.h
-        services/erp_api/ErpApi.h
-        services/erp_api/ErpApi.cc
         services/email/EmailApi.h
         dto/SendEmailDto.h
         services/email/EmailApi.cc
-        dto/erp_api/SyncApiCredentialDto.h
-        dto/erp_api/UnifiedSyncDto.h
+
         services/pay_stack_api/PaystackApi.h
         services/pay_stack_api/PaystackApi.cc
-        dto/erp_api/UnifiedFilterDto.h
+
+        services/magma_net/MagmaNetService.h
+        services/magma_net/MagmaNetService.cc
+        controllers/MagmaControllerSupport.h
+        dto/magma_net/AgentDto.h
+        dto/magma_net/CheckoutDto.h
+        dto/magma_net/DataPlanDto.h
+        dto/magma_net/OpsDto.h
+        dto/magma_net/SubscriberDto.h
+        dto/magma_net/VoucherDto.h
+        dto/magma_net/ZoneDto.h
+        services/magma_net/MagmaAccountRules.h
+        services/magma_net/MagmaAccountService.cc
+        services/magma_net/MagmaAccountService.h
+        services/magma_net/MagmaAgentService.cc
+        services/magma_net/MagmaAgentService.h
+        services/magma_net/MagmaBillingService.cc
+        services/magma_net/MagmaBillingService.h
+        services/magma_net/MagmaDeviceService.cc
+        services/magma_net/MagmaDeviceService.h
+        services/magma_net/MagmaMonitoringService.cc
+        services/magma_net/MagmaMonitoringService.h
+        services/magma_net/MagmaOpsService.cc
+        services/magma_net/MagmaOpsService.h
+        services/magma_net/MagmaPlanService.cc
+        services/magma_net/MagmaPlanService.h
+        services/magma_net/MagmaRadiusService.cc
+        services/magma_net/MagmaRadiusService.h
+        services/magma_net/MagmaReportService.cc
+        services/magma_net/MagmaReportService.h
+        services/magma_net/MagmaSettings.cc
+        services/magma_net/MagmaSettings.h
+        services/magma_net/MagmaSubscriberService.cc
+        services/magma_net/MagmaSubscriberService.h
+        services/magma_net/MagmaSupport.h
+        services/magma_net/MagmaVoucherService.cc
+        services/magma_net/MagmaVoucherService.h
+        services/magma_net/MagmaZoneService.cc
+        services/magma_net/MagmaZoneService.h
+        services/magma_pay/MagmaPayService.cc
+        services/magma_pay/MagmaPayService.h
+        services/magma_sms/MagmaSmsService.cc
+        services/magma_sms/MagmaSmsService.h
+        utils/DbUtils.h
+        utils/HmacUtils.cc
+        utils/HmacUtils.h
+        utils/RadiusClient.cc
+        utils/RadiusClient.h
+        utils/RouterOsClient.cc
+        utils/RouterOsClient.h
 )
 
 # ##############################################################################
 # If you include the drogon source code locally in your project, use this method
-# to add drogon 
-# add_subdirectory(drogon) 
+# add_subdirectory(drogon)
 # target_link_libraries(${PROJECT_NAME} PRIVATE drogon)
 #
 # and comment out the following lines
 find_package(Drogon CONFIG REQUIRED)
 find_package(OpenSSL REQUIRED)
-target_link_libraries(${PROJECT_NAME} PRIVATE Drogon::Drogon bcrypt OpenSSL::Crypto)
+target_link_libraries(${PROJECT_NAME} PRIVATE Drogon::Drogon bcrypt OpenSSL::SSL OpenSSL::Crypto)
 
 # ##############################################################################
 

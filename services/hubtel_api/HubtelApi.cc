@@ -72,40 +72,56 @@ drogon::Task<dto::TransactionResponse> HubtelApi::initializeDirectReceiveMoney(c
     payload["Channel"] = provider;
     payload["Amount"] = dto.getAmount();
     
-    std::string callbackUrl = dto.getPrimaryCallbackUrl() + "/" + businessId;
-    if (callbackUrl.empty()) {
-        callbackUrl = "https://ds-api.rhyoliteprime.com/api/v1/hubtel-callback-processor/smart-suite/direct-receive-money/"+businessId;
-    }
-    payload["PrimaryCallbackUrl"] = callbackUrl;
+    payload["PrimaryCallbackUrl"] = dto.getPrimaryCallbackUrl();
     payload["Description"] = dto.getDescription();
     payload["ClientReference"] = dto.getClientReference();
 
     Json::StreamWriterBuilder writer;
     writer["indentation"] = "";
+    writer["precision"] = 2;
+    writer["precisionType"] = "decimal";
     std::string body = Json::writeString(writer, payload);
 
     std::string auth = username + ":" + password;
     std::string authHeader = "Basic " + drogon::utils::base64Encode((const unsigned char*)auth.data(), auth.length());
 
-    // Make the delayed HTTP call (6 seconds delay) to allow USSD session to properly end
-    drogon::app().getLoop()->runAfter(5.0, [posSalesAccountId, body, authHeader]() {
-        auto client = drogon::HttpClient::newHttpClient("https://rmp.hubtel.com");
-        auto req = drogon::HttpRequest::newHttpRequest();
-        req->setMethod(drogon::Post);
-        req->setPath("/merchantaccount/merchants/" + posSalesAccountId + "/receive/mobilemoney");
-        req->setContentTypeCode(drogon::CT_APPLICATION_JSON);
-        req->setBody(body);
-        req->addHeader("Authorization", authHeader);
-        
-        client->sendRequest(req, [](drogon::ReqResult res, const drogon::HttpResponsePtr &httpResp) {
-            if (res == drogon::ReqResult::Ok && httpResp) {
-                LOG_INFO << "Delayed Hubtel API call success: " << httpResp->getBody();
-            } else {
-                LOG_ERROR << "Delayed Hubtel API call failed.";
-            }
-        });
-    });
+      // Fire-and-forget: detached async task that owns all its data
+      drogon::async_run([posSalesAccountId, body, authHeader]() -> drogon::Task<> {
+          // This runs independently — no connection to the original coroutine
+          co_await drogon::sleepCoro(drogon::app().getLoop(), 4.0);
 
+          auto client = drogon::HttpClient::newHttpClient("https://rmp.hubtel.com");
+          auto req = drogon::HttpRequest::newHttpRequest();
+          req->setMethod(drogon::Post);
+          req->setPath("/merchantaccount/merchants/" + posSalesAccountId + "/receive/mobilemoney");
+          req->setContentTypeCode(drogon::CT_APPLICATION_JSON);
+          req->setBody(body);
+          req->addHeader("Authorization", authHeader);
+
+        try {
+            auto httpResp = co_await client->sendRequestCoro(req, 10.0);
+
+            if (httpResp == nullptr) {
+                LOG_ERROR << "Delayed Hubtel API call failed. Null response.";
+                co_return;
+            }
+
+            if (httpResp->getStatusCode() == drogon::k200OK ||
+                httpResp->getStatusCode() == drogon::k201Created) {
+                LOG_INFO << "Delayed Hubtel API call success: "
+                         << httpResp->getBody();
+            } else {
+                LOG_ERROR << "Delayed Hubtel API call failed. Status: "
+                          << httpResp->getStatusCode()
+                          << ", body: " << httpResp->getBody();
+            }
+        } catch (const std::exception &e) {
+            LOG_ERROR << "Delayed Hubtel API call failed with exception: " << e.what();
+        }
+
+       co_return;
+
+      });
 
     response.code = 0;
     response.message = promptMessage;
@@ -170,6 +186,8 @@ drogon::Task<dto::TransactionResponse> HubtelApi::initializeWebCheckout(const st
 
         Json::StreamWriterBuilder writer;
         writer["indentation"] = "";
+        writer["precision"] = 2;
+        writer["precisionType"] = "decimal";
         std::string body = Json::writeString(writer, payload);
 
         std::string auth = username + ":" + password;
@@ -349,19 +367,14 @@ drogon::Task<dto::TransactionResponse> HubtelApi::initializeDirectSendToMomo(con
         payload["CustomerEmail"] = dto.getCustomerEmail();
         payload["Channel"] = provider;
         payload["Amount"] = dto.getAmount();
-
-        std::string callbackUrl = dto.getPrimaryCallbackUrl() + businessId;
-
-        if (callbackUrl.empty()) {
-            callbackUrl = "https://ds-api.rhyoliteprime.com/api/v1/hubtel-callback-processor/smart-suite/direct-receive-money/"+businessId;
-        }
-
-        payload["PrimaryCallbackUrl"] = callbackUrl;
+        payload["PrimaryCallbackUrl"] = dto.getPrimaryCallbackUrl();
         payload["Description"] = dto.getDescription();
         payload["ClientReference"] = dto.getClientReference();
 
         Json::StreamWriterBuilder writer;
         writer["indentation"] = "";
+        writer["precision"] = 2;
+        writer["precisionType"] = "decimal";
         std::string body = Json::writeString(writer, payload);
 
         std::string auth = username + ":" + password;
@@ -374,8 +387,26 @@ drogon::Task<dto::TransactionResponse> HubtelApi::initializeDirectSendToMomo(con
         req->setContentTypeCode(drogon::CT_APPLICATION_JSON);
         req->setBody(body);
         req->addHeader("Authorization", authHeader);
+
+        LOG_INFO << "[initializeDirectSendToMomo] Body: " << req->getBody();
         
         auto httpResp = co_await client->sendRequestCoro(req);
+
+        if (httpResp == nullptr) {
+            LOG_ERROR << "[initializeDirectSendToMomo] Hubtel Direct Send Money API "
+                         "returned a null response (transport failure). "
+                         "Reference: " << dto.getClientReference();
+            response.code = 1;
+            response.message = "Failed to initiate withdrawal to mobile money transaction. Please try again.";
+            co_return response;
+        }
+
+        const std::string responseStr = std::string(httpResp->getBody());
+
+        LOG_INFO << "[initializeDirectSendToMomo] Hubtel Direct Send Money API "
+         << "status=" << httpResp->statusCode()
+         << ", bodyLen=" << responseStr.size()
+         << ", body=" << responseStr;
 
         if (httpResp && (httpResp->statusCode() == drogon::k200OK || httpResp->statusCode() == drogon::k201Created)) {
             const std::string responseStr = std::string(httpResp->getBody());
@@ -383,6 +414,7 @@ drogon::Task<dto::TransactionResponse> HubtelApi::initializeDirectSendToMomo(con
             Json::Value jsonResponse;
             std::istringstream respIss(responseStr);
             if (Json::parseFromStream(readerBuilder, respIss, &jsonResponse, &errs)) {
+
                 auto result = dto::TransactionStatusResponse::fromJson(jsonResponse);
                 
                 LOG_INFO << "DirectSendMobileMoney response => " << responseStr << ", Reference: " << dto.getClientReference() << ", channel: " << provider << ", amount: " << dto.getAmount() << ", phone: " << dto.getRecipientMsisdn();
@@ -464,11 +496,6 @@ drogon::Task<dto::TransactionResponse> HubtelApi::initializeDirectSendToBank(con
         std::string password = hubtelConfig["ApiKeyOrPassword"].asString();
         std::string prepaidAccountId = hubtelConfig["PrepaidAccountId"].asString();
 
-        std::string callbackUrl = dto.getPrimaryCallbackUrl() + "/" + businessId;
-        if (callbackUrl.empty()) {
-            callbackUrl = "https://ds-api.rhyoliteprime.com/api/v1/hubtel-callback-processor/smart-suite/direct-send-to-bank/"+businessId;
-        }
-
         Json::Value payload;
         payload["BankName"] = dto.getBankName();
         payload["BankBranch"] = dto.getBankBranch();
@@ -476,13 +503,15 @@ drogon::Task<dto::TransactionResponse> HubtelApi::initializeDirectSendToBank(con
         payload["BankAccountNumber"] = dto.getBankAccountNumber();
         payload["BankAccountName"] = dto.getBankAccountName();
         payload["Amount"] = dto.getAmount();
-        payload["PrimaryCallbackUrl"] = callbackUrl;
+        payload["PrimaryCallbackUrl"] = dto.getPrimaryCallbackUrl();
         payload["Description"] = dto.getDescription();
         payload["RecipientPhoneNumber"] = dto.getRecipientPhoneNumber();
         payload["ClientReference"] = dto.getClientReference();
 
         Json::StreamWriterBuilder writer;
         writer["indentation"] = "";
+        writer["precision"] = 2;
+        writer["precisionType"] = "decimal";
         std::string body = Json::writeString(writer, payload);
 
         std::string auth = username + ":" + password;
@@ -498,6 +527,13 @@ drogon::Task<dto::TransactionResponse> HubtelApi::initializeDirectSendToBank(con
         
         auto httpResp = co_await client->sendRequestCoro(req);
 
+        const std::string responseStr = std::string(httpResp->getBody());
+
+        LOG_INFO << "[initializeDirectSendToBank] Hubtel Direct Send Money API "
+         << "status=" << httpResp->statusCode()
+         << ", bodyLen=" << responseStr.size()
+         << ", body=" << responseStr;
+
         if (httpResp && (httpResp->statusCode() == drogon::k200OK || httpResp->statusCode() == drogon::k201Created)) {
             const std::string responseStr = std::string(httpResp->getBody());
             
@@ -509,7 +545,7 @@ drogon::Task<dto::TransactionResponse> HubtelApi::initializeDirectSendToBank(con
                 LOG_INFO << "DirectSendToBank response => " << responseStr << ", Reference: " << dto.getClientReference() << ", bank: " << dto.getBankName() << ", amount: " << dto.getAmount() << ", phone: " << dto.getRecipientPhoneNumber();
 
                 response.code = (result.responseCode == constants::TransactionStatusCode::HUBTEL_TRANSACTION_REQUEST_ACCEPTED) ? 0 : 1;
-                response.message = (result.responseCode == constants::TransactionStatusCode::HUBTEL_TRANSACTION_REQUEST_ACCEPTED) ? "Request accepted and being processed." : "Failed to initiate transaction. Please try again.";
+                response.message = (result.responseCode == constants::TransactionStatusCode::HUBTEL_TRANSACTION_REQUEST_ACCEPTED) ? "Withdrawal Request accepted and being processed." : "Failed to initiate withdrawal to bank. Please try again.";
                 co_return response;
             }
         }
