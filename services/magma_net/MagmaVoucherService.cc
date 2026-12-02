@@ -12,6 +12,7 @@
 #include "MagmaSupport.h"
 #include "utils/DbUtils.h"
 #include "utils/HmacUtils.h"
+#include "utils/PathUtils.h"
 
 using namespace drogon;
 using namespace data_support::utils;
