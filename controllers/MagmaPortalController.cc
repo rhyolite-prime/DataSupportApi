@@ -10,6 +10,7 @@
 #include "plugins/DataSupportServicePlugin.h"
 #include "services/magma_net/MagmaSettings.h"
 #include "utils/HmacUtils.h"
+#include "utils/JwtUtils.h"
 
 using namespace drogon;
 using namespace data_support::magma;
@@ -72,12 +73,37 @@ Task<HttpResponsePtr> MagmaPortalController::zoneStatus(HttpRequestPtr req) {
     co_return toResponse(response);
 }
 
-Task<HttpResponsePtr> MagmaPortalController::checkout(HttpRequestPtr req) {
+Task<HttpResponsePtr> MagmaPortalController::checkoutGuest(HttpRequestPtr req) {
     const auto json = req->getJsonObject();
     if (!json) {
         co_return jsonGuard();
     }
     auto dto = data_support::dto::magma_net::CheckoutIntentDto::fromJson(*json);
+    // The guest flow is unauthenticated: no identity may be injected via JSON.
+    // The subscriber is found-or-created from `msisdn` in the service.
+    dto.subscriberId.clear();
+    auto result = co_await magmaService().billing().createCheckoutIntent(dto);
+    co_return toResponse(result, result.success ? k200OK : k400BadRequest);
+}
+
+Task<HttpResponsePtr> MagmaPortalController::checkoutAuth(HttpRequestPtr req) {
+    const auto json = req->getJsonObject();
+    if (!json) {
+        co_return jsonGuard();
+    }
+    // MagmaSubscriberJwtAuthFilter has already verified the token and placed
+    // the claims on the request. Subscriber id, name, email and msisdn are
+    // resolved server-side; anything identity-shaped in the body is ignored.
+    const std::string subscriberId = req->attributes()->get<std::string>("subscriberId");
+    if (subscriberId.empty()) {
+        co_return toResponse(data_support::utils::errorResponse("Subscriber session required"),
+                             k401Unauthorized);
+    }
+    auto dto = data_support::dto::magma_net::CheckoutIntentDto::fromJson(*json);
+    dto.subscriberId = subscriberId;
+    dto.msisdn = req->attributes()->get<std::string>("msisdn");
+    dto.email = req->attributes()->get<std::string>("email");
+    dto.customerName = req->attributes()->get<std::string>("fullName");
     auto result = co_await magmaService().billing().createCheckoutIntent(dto);
     co_return toResponse(result, result.success ? k200OK : k400BadRequest);
 }
@@ -151,11 +177,64 @@ Task<HttpResponsePtr> MagmaPortalController::accountLogin(HttpRequestPtr req) {
     co_return toResponse(result, result.success ? k200OK : k401Unauthorized);
 }
 
+// ---------------------------------------------------------------- PIN ------
+Task<HttpResponsePtr> MagmaPortalController::pinRequest(HttpRequestPtr req) {
+    const auto json = req->getJsonObject();
+    if (!json) {
+        co_return jsonGuard();
+    }
+    // Same SMS one-time code the password flow uses. Password and PIN share the
+    // single otp_hash slot on the subscriber row — the newest request is the
+    // code that will verify, and it proves possession of the phone; possession
+    // authorises choosing either credential. Restricting codes by purpose would
+    // need a purpose column (deliberate follow-up, not a silent side effect).
+    const auto identifier = data_support::utils::jsonString(
+        *json, "msisdn", data_support::utils::jsonString(*json, "username"));
+    auto result = co_await magmaService().accounts().requestPasswordOtp(
+        businessOf(req, json.get()), identifier);
+    co_return toResponse(result, result.success ? k200OK : k400BadRequest);
+}
+
+Task<HttpResponsePtr> MagmaPortalController::pinSet(HttpRequestPtr req) {
+    const auto json = req->getJsonObject();
+    if (!json) {
+        co_return jsonGuard();
+    }
+    const auto identifier = data_support::utils::jsonString(
+        *json, "msisdn", data_support::utils::jsonString(*json, "username"));
+    auto result = co_await magmaService().accounts().setPin(
+        businessOf(req, json.get()), identifier,
+        data_support::utils::jsonString(*json, "otp"),
+        data_support::utils::jsonString(*json, "pin"));
+    co_return toResponse(result, result.success ? k200OK : k400BadRequest);
+}
+
+Task<HttpResponsePtr> MagmaPortalController::pinLogin(HttpRequestPtr req) {
+    const auto json = req->getJsonObject();
+    if (!json) {
+        co_return jsonGuard();
+    }
+    auto result = co_await magmaService().accounts().loginWithPin(businessOf(req, json.get()), *json);
+    co_return toResponse(result, result.success ? k200OK : k401Unauthorized);
+}
+
 Task<HttpResponsePtr> MagmaPortalController::account(HttpRequestPtr req) {
     const std::string token = bearerToken(req);
     if (token.empty()) {
         co_return toResponse(data_support::utils::errorResponse("Bearer token required"),
                              k401Unauthorized);
+    }
+    // Subscriber JWT from the PIN sign-in (HS256, JwtBearer config) first,
+    // then the legacy HMAC token issued by the password flows.
+    const auto jwt = data_support::utils::JwtUtils::verifySubscriberToken(token);
+    if (jwt.valid && jwt.role == "SUBSCRIBER") {
+        if (jwt.claims.businessId.empty()) {
+            co_return toResponse(data_support::utils::errorResponse("Invalid or expired token"),
+                                 k401Unauthorized);
+        }
+        auto result = co_await magmaService().accounts().getAccount(jwt.claims.businessId,
+                                                                    jwt.claims.subscriberId);
+        co_return toResponse(result, result.success ? k200OK : k404NotFound);
     }
     const auto payload = data_support::utils::HmacUtils::verifyToken(
         data_support::services::MagmaSettings::instance().hmacKey, token);

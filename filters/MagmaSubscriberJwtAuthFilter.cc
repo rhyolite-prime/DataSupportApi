@@ -72,10 +72,29 @@ void MagmaSubscriberJwtAuthFilter::doFilter(const HttpRequestPtr &req,
     LOG_DEBUG << "Token verified successfully";
 
     // Extract claims and store in request attributes
-    if (decoded.has_payload_claim("subscriberId")) {
-      auto userId = decoded.get_payload_claim("subscriberId").as_string();
-      req->attributes()->insert("subscriberId", userId);
-      LOG_DEBUG << "Extracted subscriberId: " << userId;
+    if (!decoded.has_payload_claim("subscriberId")) {
+      LOG_WARN << "Verified JWT is missing the subscriberId claim; rejecting";
+      data_support::dto::BaseApiResponse response;
+      response.success = false;
+      response.error["message"] = "Token is not a subscriber session";
+      auto resp = HttpResponse::newHttpJsonResponse(response.toJson());
+      resp->setStatusCode(k401Unauthorized);
+      fcb(resp);
+      return;
+    }
+
+    auto userId = decoded.get_payload_claim("subscriberId").as_string();
+    req->attributes()->insert("subscriberId", userId);
+    LOG_DEBUG << "Extracted subscriberId: " << userId;
+
+    if (decoded.has_payload_claim("role")) {
+      auto role = decoded.get_payload_claim("role").as_string();
+      req->attributes()->insert("role", role);
+    }
+
+    if (decoded.has_payload_claim("businessId")) {
+      auto businessId = decoded.get_payload_claim("businessId").as_string();
+      req->attributes()->insert("businessId", businessId);
     }
 
     if (decoded.has_payload_claim("email")) {

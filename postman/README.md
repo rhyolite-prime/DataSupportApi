@@ -28,7 +28,8 @@ Postman → **Import** → drop both files → select the **MagmaNet - local** e
   secret into `business_api_keys`.
 * `/internal/jobs/*` instead send `X-Magma-Internal-Secret` and also accept `GET`, because some
   schedulers can only issue GET requests.
-* `/portal/*` and `/webhooks/*` are public. Webhooks re-verify with the provider before anything is
+* `/portal/*` and `/webhooks/*` are public (the exception is `POST /portal/checkout/auth`, which needs a
+  subscriber Bearer JWT). Webhooks re-verify with the provider before anything is
   provisioned, so they are safe to leave unauthenticated.
 
 Every response has the shape `{ "success": bool, "message": string, "result": object|array,
@@ -39,8 +40,9 @@ Every response has the shape `{ "success": bool, "message": string, "result": ob
 With `MAGMA_SANDBOX_PAYMENTS=true` (the default) no provider is contacted, so the full purchase
 flow works locally:
 
-1. **Portal → Bootstrap** — confirm the zone resolves and plans are returned.
-2. **Portal → Create checkout** — captures `intentId`; status comes back `PROVISIONED`.
+1. **Portal → Bootstrap** — confirm the zone resolves and plans are returned (note the `zone.id` and each plan's `id`).
+2. **Portal → Create checkout — guest** (or **Create checkout — signed-in subscriber** after the PIN login) —
+   captures `intentId`; status comes back `PROVISIONED`.
 3. **Portal → Checkout status** — verify `result.ready_to_login`.
 4. **Portal → Hotspot login** — returns 409 until the MAC is visible in the router's host table,
    which is expected on a laptop that is not actually on the hotspot.

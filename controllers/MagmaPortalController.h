@@ -1,6 +1,16 @@
 //
 // MagmaNet — public captive-portal API (no API key, rate limited in services).
 //
+// Two checkout flavours:
+//   POST /portal/checkout/guest  — no credentials. Body carries `msisdn`; a
+//        subscriber is found-or-created for the number (profile completed
+//        later: email, full name).
+//   POST /portal/checkout/auth   — MagmaSubscriberJwtAuthFilter (the HS256 JWT from
+//        PIN sign-in or PIN set). subscriber id, name, email and msisdn are
+//        resolved server-side; the body only carries zoneId + planId + device
+//        and payment details. The legacy password-login HMAC token is NOT
+//        accepted here — it only opens GET /portal/account.
+//
 
 #ifndef DATASUPPORTAPI_MAGMAPORTALCONTROLLER_H
 #define DATASUPPORTAPI_MAGMAPORTALCONTROLLER_H
@@ -17,7 +27,8 @@ public:
     ADD_METHOD_TO(MagmaPortalController::bootstrap, std::string(PREFIX) + "bootstrap", Get, Options);
     ADD_METHOD_TO(MagmaPortalController::plans, std::string(PREFIX) + "plans", Get, Options);
     ADD_METHOD_TO(MagmaPortalController::zoneStatus, std::string(PREFIX) + "status", Get, Options);
-    ADD_METHOD_TO(MagmaPortalController::checkout, std::string(PREFIX) + "checkout", Post, Options);
+    ADD_METHOD_TO(MagmaPortalController::checkoutGuest, std::string(PREFIX) + "checkout/guest", Post, Options);
+    ADD_METHOD_TO(MagmaPortalController::checkoutAuth, std::string(PREFIX) + "checkout/auth", Post, Options, "MagmaSubscriberJwtAuthFilter");
     ADD_METHOD_TO(MagmaPortalController::checkoutStatus, std::string(PREFIX) + "checkout/{1}", Get, Options);
     ADD_METHOD_TO(MagmaPortalController::login, std::string(PREFIX) + "checkout/{1}/login", Post, Options);
     ADD_METHOD_TO(MagmaPortalController::redeemVoucher, std::string(PREFIX) + "vouchers/redeem", Post, Options);
@@ -25,6 +36,9 @@ public:
     ADD_METHOD_TO(MagmaPortalController::accountPasswordRequest, std::string(PREFIX) + "auth/password/request", Post, Options);
     ADD_METHOD_TO(MagmaPortalController::accountPasswordSet, std::string(PREFIX) + "auth/password", Post, Options);
     ADD_METHOD_TO(MagmaPortalController::accountLogin, std::string(PREFIX) + "auth/login", Post, Options);
+    ADD_METHOD_TO(MagmaPortalController::pinRequest, std::string(PREFIX) + "auth/pin/request", Post, Options);
+    ADD_METHOD_TO(MagmaPortalController::pinSet, std::string(PREFIX) + "auth/pin", Post, Options);
+    ADD_METHOD_TO(MagmaPortalController::pinLogin, std::string(PREFIX) + "auth/pin/login", Post, Options);
     ADD_METHOD_TO(MagmaPortalController::account, std::string(PREFIX) + "account", Get, Options);
     ADD_METHOD_TO(MagmaPortalController::agentLogin, std::string(PREFIX) + "agents/login", Post, Options);
     ADD_METHOD_TO(MagmaPortalController::agentPinResetRequest, std::string(PREFIX) + "agents/pin/reset/request", Post, Options);
@@ -34,7 +48,8 @@ public:
     Task<HttpResponsePtr> bootstrap(HttpRequestPtr req);
     Task<HttpResponsePtr> plans(HttpRequestPtr req);
     Task<HttpResponsePtr> zoneStatus(HttpRequestPtr req);
-    Task<HttpResponsePtr> checkout(HttpRequestPtr req);
+    Task<HttpResponsePtr> checkoutGuest(HttpRequestPtr req);
+    Task<HttpResponsePtr> checkoutAuth(HttpRequestPtr req);
     Task<HttpResponsePtr> checkoutStatus(HttpRequestPtr req, std::string intentId);
     Task<HttpResponsePtr> login(HttpRequestPtr req, std::string intentId);
     Task<HttpResponsePtr> redeemVoucher(HttpRequestPtr req);
@@ -42,6 +57,9 @@ public:
     Task<HttpResponsePtr> accountPasswordRequest(HttpRequestPtr req);
     Task<HttpResponsePtr> accountPasswordSet(HttpRequestPtr req);
     Task<HttpResponsePtr> accountLogin(HttpRequestPtr req);
+    Task<HttpResponsePtr> pinRequest(HttpRequestPtr req);
+    Task<HttpResponsePtr> pinSet(HttpRequestPtr req);
+    Task<HttpResponsePtr> pinLogin(HttpRequestPtr req);
     Task<HttpResponsePtr> account(HttpRequestPtr req);
     Task<HttpResponsePtr> agentLogin(HttpRequestPtr req);
     Task<HttpResponsePtr> agentPinResetRequest(HttpRequestPtr req);

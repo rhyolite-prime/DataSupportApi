@@ -50,6 +50,7 @@ namespace data_support::services {
 
             Json::Value result;
             result["zone"] = Json::Value(Json::objectValue);
+            result["zone"]["id"] = zones[0]["id"].as<std::string>();
             result["zone"]["code"] = zones[0]["zone_code"].as<std::string>();
             result["zone"]["name"] = zones[0]["name"].as<std::string>();
             result["zone"]["district"] = zones[0]["district"].as<std::string>();
