@@ -18,6 +18,17 @@
 using data_support::utils::HmacUtils;
 using data_support::utils::QueryUtils;
 
+// Drogon decomposes an assertion into `Decomposer() <= expr`, which binds to the
+// leftmost comparison and yields a ComparsionResult. That type has no
+// `operator&&`, so an assertion like CHECK(a == 1 && b == "x") does not compile:
+//
+//   error: no match for 'operator&&' (operand types are
+//          'drogon::test::internal::ComparsionResult' and 'bool')
+//
+// Keep every assertion to a single comparison -- compare the whole container, or
+// split it in two (using REQUIRE for the first when the second would index into
+// it).
+
 DROGON_TEST(MagmaVoucherCodeNormalisation)
 {
     CHECK(HmacUtils::normaliseVoucherCode("k7qm-3xzp-9wtd") == "K7QM3XZP9WTD");
@@ -30,12 +41,12 @@ DROGON_TEST(MagmaVoucherCodeNormalisation)
 DROGON_TEST(MagmaVoucherCodeShape)
 {
     const std::string code = HmacUtils::generateVoucherCode(3, 4);
-    CHECK(code.size() == 14);  // 3 groups of 4 plus 2 dashes
+    CHECK(code.size() == 14u);  // 3 groups of 4 plus 2 dashes
     CHECK(code[4] == '-');
     CHECK(code[9] == '-');
 
     const std::string normalised = HmacUtils::normaliseVoucherCode(code);
-    CHECK(normalised.size() == 12);
+    CHECK(normalised.size() == 12u);
     for (char c : normalised) {
         CHECK(std::string("0123456789ABCDEFGHJKMNPQRSTVWXYZ").find(c) != std::string::npos);
     }
@@ -53,7 +64,7 @@ DROGON_TEST(MagmaVoucherHashIsStable)
 
     CHECK(a == b);
     CHECK(a != c);
-    CHECK(a.size() == 64);
+    CHECK(a.size() == 64u);
     CHECK(HmacUtils::hmacSha256Hex(key, "K7QM3XZP9WTE") != a);
 }
 
@@ -93,9 +104,9 @@ DROGON_TEST(MagmaPortalTokenRoundTrip)
 DROGON_TEST(MagmaHexRoundTrip)
 {
     const std::string hex = HmacUtils::randomHex(8);
-    CHECK(hex.size() == 16);
+    CHECK(hex.size() == 16u);
     const auto bytes = HmacUtils::fromHex(hex);
-    CHECK(bytes.size() == 8);
+    CHECK(bytes.size() == 8u);
     CHECK(HmacUtils::toHex(bytes) == hex);
     CHECK(HmacUtils::fromHex("not-hex").empty());
 }
@@ -186,7 +197,7 @@ DROGON_TEST(MagmaResponseKeysAreCamelCase)
     // Arrays of rows survive the walk.
     Json::Value rows(Json::arrayValue);
     rows.append(converted);
-    CHECK(JsonUtils::convertKeysToCamelCaseDeep(rows).size() == 1);
+    CHECK(JsonUtils::convertKeysToCamelCaseDeep(rows).size() == 1u);
 
     // toCamelCase itself.
     CHECK(JsonUtils::toCamelCase("plan_code") == "planCode");
@@ -212,17 +223,17 @@ DROGON_TEST(MagmaPlanTypeFilterParsing)
 
     // One type, any case, surrounding spaces tolerated.
     CHECK(QueryUtils::parseCsvEnum("VOLUME", allowed, values, error, "planType"));
-    CHECK(values.size() == 1 && values[0] == "VOLUME");
+    CHECK(values == std::vector<std::string>{"VOLUME"});
     CHECK(QueryUtils::parseCsvEnum("unlimited", allowed, values, error, "planType"));
-    CHECK(values.size() == 1 && values[0] == "UNLIMITED");
+    CHECK(values == std::vector<std::string>{"UNLIMITED"});
     CHECK(QueryUtils::parseCsvEnum(" Volume ", allowed, values, error, "planType"));
-    CHECK(values.size() == 1 && values[0] == "VOLUME");
+    CHECK(values == std::vector<std::string>{"VOLUME"});
 
     // Several types, deduplicated, order preserved; this is the SQL payload.
     CHECK(QueryUtils::parseCsvEnum("volume, UNLIMITED", allowed, values, error, "planType"));
     CHECK(QueryUtils::joinCsv(values) == "VOLUME,UNLIMITED");
     CHECK(QueryUtils::parseCsvEnum("VOLUME,volume,VOLUME", allowed, values, error, "planType"));
-    CHECK(values.size() == 1 && QueryUtils::joinCsv(values) == "VOLUME");
+    CHECK(QueryUtils::joinCsv(values) == "VOLUME");
     CHECK(QueryUtils::parseCsvEnum("VOLUME,,UNLIMITED,", allowed, values, error, "planType"));
     CHECK(QueryUtils::joinCsv(values) == "VOLUME,UNLIMITED");
 
