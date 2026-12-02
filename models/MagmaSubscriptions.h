@@ -80,6 +80,8 @@ class MagmaSubscriptions
         static const std::string _throttled_at;
         static const std::string _created_at;
         static const std::string _updated_at;
+        static const std::string _remaining_mb;
+        static const std::string _queue_position;
 
     };
 
@@ -360,9 +362,26 @@ class MagmaSubscriptions
     ///Set the value of the column updated_at
     void setUpdatedAt(const ::trantor::Date &pUpdatedAt) noexcept;
 
+    /**  For column remaining_mb  */
+    ///Get the value of the column remaining_mb, returns the default value if the column is null
+    const int64_t &getValueOfRemainingMb() const noexcept;
+    ///Return a shared_ptr object pointing to the column const value, or an empty shared_ptr object if the column is null
+    const std::shared_ptr<int64_t> &getRemainingMb() const noexcept;
+    ///Set the value of the column remaining_mb
+    void setRemainingMb(const int64_t &pRemainingMb) noexcept;
+    void setRemainingMbToNull() noexcept;
+
+    /**  For column queue_position  */
+    ///Get the value of the column queue_position, returns the default value if the column is null
+    const short &getValueOfQueuePosition() const noexcept;
+    ///Return a shared_ptr object pointing to the column const value, or an empty shared_ptr object if the column is null
+    const std::shared_ptr<short> &getQueuePosition() const noexcept;
+    ///Set the value of the column queue_position
+    void setQueuePosition(const short &pQueuePosition) noexcept;
 
 
-    static size_t getColumnNumber() noexcept {  return 25;  }
+
+    static size_t getColumnNumber() noexcept {  return 27;  }
     static const std::string &getColumnName(size_t index) noexcept(false);
 
     Json::Value toJson() const;
@@ -430,6 +449,8 @@ class MagmaSubscriptions
     std::shared_ptr<::trantor::Date> throttledAt_;
     std::shared_ptr<::trantor::Date> createdAt_;
     std::shared_ptr<::trantor::Date> updatedAt_;
+    std::shared_ptr<int64_t> remainingMb_;
+    std::shared_ptr<short> queuePosition_;
 
     struct MetaData
     {
@@ -442,7 +463,7 @@ class MagmaSubscriptions
         const bool notNull_;
     };
     static const std::vector<MetaData> metaData_;
-    bool dirtyFlag_[25]={ false };
+    bool dirtyFlag_[27]={ false };
   public:
     static const std::string &sqlForFindingByPrimaryKey()
     {
@@ -619,6 +640,19 @@ class MagmaSubscriptions
         ++parametersCount;
 
         if(!dirtyFlag_[24])
+        {
+            needSelection=true;
+        }
+
+        if(dirtyFlag_[25])
+        {
+            sql += "remaining_mb,";
+            ++parametersCount;
+        }
+        sql += "queue_position,";
+        ++parametersCount;
+
+        if(!dirtyFlag_[26])
         {
             needSelection=true;
         }
@@ -854,6 +888,27 @@ class MagmaSubscriptions
         }
 
         if(dirtyFlag_[24])
+        {
+
+            n = snprintf(placeholderStr,sizeof(placeholderStr),"$%d,",placeholder++);
+            sql.append(placeholderStr, n);
+
+        }
+
+        else
+        {
+            sql +="default,";
+        }
+
+        if(dirtyFlag_[25])
+        {
+
+            n = snprintf(placeholderStr,sizeof(placeholderStr),"$%d,",placeholder++);
+            sql.append(placeholderStr, n);
+
+        }
+
+        if(dirtyFlag_[26])
         {
 
             n = snprintf(placeholderStr,sizeof(placeholderStr),"$%d,",placeholder++);

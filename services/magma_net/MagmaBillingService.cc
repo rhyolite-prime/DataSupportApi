@@ -17,6 +17,8 @@
 #include "services/magma_pay/MagmaPayService.h"
 #include "utils/DbUtils.h"
 #include "utils/HmacUtils.h"
+#include "utils/PathUtils.h"
+#include "utils/PhoneNumberFormatter.h"
 #include "utils/RouterOsClient.h"
 
 using namespace drogon;
@@ -55,6 +57,12 @@ namespace data_support::services {
         std::string reference(const std::string &prefix) {
             return prefix + "-" + HmacUtils::randomHex(6);
         }
+
+        std::string normaliseMsisdn(const std::string &raw) {
+            const std::string formatted = PhoneNumberFormatter::formatPhoneNumber(raw);
+            return formatted.empty() ? trimCopy(raw) : formatted;
+        }
+
 
         Task<Json::Value> loadIntent(const std::string &intentId) {
             Json::Value result;
@@ -137,15 +145,19 @@ namespace data_support::services {
             const std::string radiusSecret = HmacUtils::randomHex(24);
             const std::string secretCipher = magma::encryptSecret(radiusSecret);
 
-            // A subscriber with a password owns an account: the purchase becomes a
-            // credit. If something is already running, the new bundle queues behind
-            // it (FIFO) instead of replacing it.
+            // A subscriber with a password or a PIN owns an account: the purchase
+            // becomes a credit. If something is already running, the new bundle
+            // queues behind it (FIFO) instead of replacing it. The PIN never
+            // reaches RADIUS — this only gates bundle accounting.
             auto subscriberRows = co_await db->execSqlCoro(
-                "SELECT msisdn, password_hash FROM magma_subscribers WHERE id=$1 AND business_id=$2",
+                "SELECT msisdn, password_hash, pin_hash FROM magma_subscribers WHERE id=$1 AND business_id=$2",
                 subscriberId, businessId);
+            const bool hasCredential = !subscriberRows.empty() &&
+                                       (!subscriberRows[0]["password_hash"].isNull() ||
+                                        !subscriberRows[0]["pin_hash"].isNull());
             const bool accountMode = !subscriberRows.empty() &&
                                      !subscriberRows[0]["msisdn"].isNull() &&
-                                     !subscriberRows[0]["password_hash"].isNull();
+                                     hasCredential;
             bool activateNow = true;
             int queuePosition = 0;
             if (accountMode) {
@@ -160,19 +172,21 @@ namespace data_support::services {
             const std::string radiusUsername = accountMode ? ("acct:" + subscriptionId)
                                                            : ("mg:" + subscriptionId);
 
+            const int64_t remainingMb = planType == "VOLUME" ? capMb : -1;
             auto inserted = co_await db->execSqlCoro(
                 "INSERT INTO magma_subscriptions (id, business_id, subscriber_id, plan_id, zone_id, "
                 "radius_username, radius_secret_ct, status, purchased_minutes, purchased_mb, remaining_mb, "
                 "queue_position, starts_at, expires_at, activated_at, plan_snapshot, payment_id, voucher_id, agent_id) "
-                "VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,NULLIF($11::bigint,-1),$12, "
-                "CASE WHEN $8='ACTIVE' THEN now() ELSE NULL END, "
+                "VALUES ($1,$2,$3,$4,$5,$6,$7,$8::text,$9,$10,NULLIF($11::bigint,-1),$12, "
+                "CASE WHEN $8::text='ACTIVE' THEN now() ELSE NULL END, "
                 "now() + CASE WHEN $13='TIME' THEN ($14 * interval '1 minute') "
                 "             ELSE ($15 * interval '1 day') END, "
-                "CASE WHEN $8='ACTIVE' THEN now() ELSE NULL END, $16, "
+                "CASE WHEN $8::text='ACTIVE' THEN now() ELSE NULL END, $16, "
                 "NULLIF($17,'')::uuid, NULLIF($18,'')::uuid, NULLIF($19,'')::uuid) "
                 "RETURNING id, radius_username, expires_at",
                 subscriptionId, businessId, subscriberId, planId, zoneId, radiusUsername,
-                secretCipher, sqlInt(durationMinutes), sqlInt(capMb), planType,
+                secretCipher, status, sqlInt(durationMinutes), sqlInt(capMb), sqlInt(remainingMb),
+                sqlInt(queuePosition), planType,
                 sqlInt(durationMinutes), sqlInt(validityDays),
                 toJsonString(snapshot), paymentId, voucherId, agentId);
 
@@ -180,9 +194,16 @@ namespace data_support::services {
                 "UPDATE magma_subscribers SET last_seen_at=now() WHERE id=$1", subscriberId);
 
             if (activateNow) {
-                auto projection = accountMode
-                                      ? co_await radius_.refreshAccount(businessId, subscriberId)
-                                      : co_await radius_.projectSubscription(businessId, subscriptionId);
+                // Assign the awaited result directly instead of picking between two
+                // co_await operands with a conditional operator: the ternary
+                // materialises a temporary whose destruction raced the local's own
+                // teardown (double free in the DbLoop thread on the checkout path).
+                dto::BaseApiResponse projection;
+                if (accountMode) {
+                    projection = co_await radius_.refreshAccount(businessId, subscriberId);
+                } else {
+                    projection = co_await radius_.projectSubscription(businessId, subscriptionId);
+                }
                 if (!projection.success) {
                     Json::Value payload;
                     payload["subscription_id"] = subscriptionId;
@@ -206,11 +227,25 @@ namespace data_support::services {
 
     Task<dto::BaseApiResponse> MagmaBillingService::createCheckoutIntent(
         const dto::magma_net::CheckoutIntentDto &dto) {
-        if (dto.zoneCode.empty() || dto.planCode.empty() || dto.mac.empty()) {
-            co_return errorResponse("zoneCode, planCode and mac are required");
+        // The plan and zone arrive by row id; the codes are resolved below.
+        if (dto.zoneId.empty() || dto.planId.empty() || dto.mac.empty()) {
+            co_return errorResponse("zoneId, planId and mac are required");
         }
-        if (dto.msisdn.empty() && lowerCopy(dto.paymentMethod) != "card") {
-            co_return errorResponse("msisdn is required for mobile money payments");
+        if (!isUuid(dto.zoneId) || !isUuid(dto.planId)) {
+            co_return errorResponse("zoneId and planId must be valid ids");
+        }
+        const bool authenticated = !dto.subscriberId.empty();
+        if (authenticated && !isUuid(dto.subscriberId)) {
+            co_return errorResponse("Invalid subscriber session");
+        }
+        // The guest flow registers the buyer from their phone number, so one is
+        // required no matter the payment method. The authenticated flow takes
+        // identity from the JWT; the msisdn on the account is authoritative.
+        const std::string msisdn = normaliseMsisdn(dto.msisdn);
+        if (!authenticated) {
+            if (!data_support::utils::PhoneNumberFormatter::isValidPhoneNumber(msisdn)) {
+                co_return errorResponse("Enter a valid phone number");
+            }
         }
 
         const bool allowed = co_await magma::rateLimit(
@@ -218,17 +253,24 @@ namespace data_support::services {
         if (!allowed) {
             co_return errorResponse("Too many checkout attempts. Please wait a few minutes.");
         }
+        if (!authenticated) {
+            const bool allowedPhone = co_await magma::rateLimit("checkout:msisdn:" + msisdn, 10, 600);
+            if (!allowedPhone) {
+                co_return errorResponse("Too many checkout attempts. Please wait a few minutes.");
+            }
+        }
 
         try {
             auto db = app().getDbClient();
 
             auto zoneRows = co_await db->execSqlCoro(
                 "SELECT id, business_id, zone_code, name, status FROM magma_zones "
-                "WHERE zone_code=$1 ORDER BY created_at LIMIT 1", dto.zoneCode);
+                "WHERE id=$1 LIMIT 1", dto.zoneId);
             if (zoneRows.empty()) {
                 co_return errorResponse("Unknown zone");
             }
             const std::string zoneId = zoneRows[0]["id"].as<std::string>();
+            const std::string zoneCode = zoneRows[0]["zone_code"].as<std::string>();
             const std::string businessId = zoneRows[0]["business_id"].as<std::string>();
             const std::string zoneStatus = zoneRows[0]["status"].as<std::string>();
             if (zoneStatus != "LIVE") {
@@ -237,24 +279,59 @@ namespace data_support::services {
 
             auto planRows = co_await db->execSqlCoro(
                 "SELECT p.* FROM magma_data_plans p "
-                "WHERE p.business_id=$1 AND p.plan_code=$2 AND p.is_active AND p.is_public "
+                "WHERE p.business_id=$1 AND p.id=$2 AND p.is_active AND p.is_public "
                 "AND (NOT EXISTS (SELECT 1 FROM magma_plan_zones pz WHERE pz.plan_id=p.id) "
                 "     OR EXISTS (SELECT 1 FROM magma_plan_zones pz WHERE pz.plan_id=p.id AND pz.zone_id=$3))",
-                businessId, dto.planCode, zoneId);
+                businessId, dto.planId, zoneId);
             if (planRows.empty()) {
                 co_return errorResponse("Plan is not available in this zone");
             }
             const std::string planId = planRows[0]["id"].as<std::string>();
+            const std::string planCode = planRows[0]["plan_code"].as<std::string>();
             const double price = std::stod(planRows[0]["price"].as<std::string>());
 
             if (co_await subscribers_.isDeviceBlocked(businessId, dto.mac)) {
                 co_return errorResponse("This device has been blocked. Contact support.");
             }
 
-            const std::string subscriberId = co_await subscribers_.ensureSubscriber(
-                businessId, dto.msisdn, dto.customerName, dto.email, zoneId);
-            if (subscriberId.empty()) {
-                co_return errorResponse("Unable to create the customer record");
+            // Resolve the subscriber. Authenticated checkout: the id came from a
+            // verified JWT — confirm the row still exists and is ACTIVE, then take
+            // name/email/msisdn from the row (the token's copy can be stale).
+            // Guest checkout: find-or-create the subscriber for this phone number.
+            std::string subscriberId = dto.subscriberId;
+            std::string subscriberMsisdn = msisdn;
+            std::string subscriberName = dto.customerName;
+            std::string subscriberEmail = dto.email;
+            if (authenticated) {
+                auto rows = co_await db->execSqlCoro(
+                    "SELECT id, msisdn, full_name, email, status FROM magma_subscribers "
+                    "WHERE id=$1 AND business_id=$2 LIMIT 1", dto.subscriberId, businessId);
+                if (rows.empty()) {
+                    co_return errorResponse("Account not found");
+                }
+                if (rows[0]["status"].as<std::string>() != "ACTIVE") {
+                    co_return errorResponse("This account is suspended. Contact support.");
+                }
+                subscriberMsisdn = rows[0]["msisdn"].isNull() ? ""
+                                                              : normaliseMsisdn(rows[0]["msisdn"].as<std::string>());
+                subscriberName = rows[0]["full_name"].isNull() ? ""
+                                                               : rows[0]["full_name"].as<std::string>();
+                subscriberEmail = rows[0]["email"].isNull() ? "" : rows[0]["email"].as<std::string>();
+                if (subscriberMsisdn.empty() && lowerCopy(dto.paymentMethod) != "card") {
+                    co_return errorResponse("This account has no phone number. Add one before paying with mobile money.");
+                }
+            } else {
+                subscriberId = co_await subscribers_.ensureSubscriber(
+                    businessId, msisdn, dto.customerName, dto.email, zoneId);
+                if (subscriberId.empty()) {
+                    co_return errorResponse("Unable to create the customer record");
+                }
+                auto rows = co_await db->execSqlCoro(
+                    "SELECT status FROM magma_subscribers WHERE id=$1 LIMIT 1", subscriberId);
+                if (rows.empty() || rows[0]["status"].as<std::string>() != "ACTIVE") {
+                    co_return errorResponse("This account is suspended. Contact support.");
+                }
+                subscriberMsisdn = msisdn;
             }
 
             const std::string intentId = newId();
@@ -267,7 +344,7 @@ namespace data_support::services {
                 "ip_address, msisdn, subscriber_id, transaction_id, status, expires_at) "
                 "VALUES ($1,$2,$3,$4,$5::macaddr, NULLIF($6,'')::inet, NULLIF($7,''), $8,$9,'NEW', "
                 "now() + ($10 * interval '1 second'))",
-                intentId, businessId, zoneId, planId, dto.mac, dto.ip, dto.msisdn, subscriberId,
+                intentId, businessId, zoneId, planId, dto.mac, dto.ip, subscriberMsisdn, subscriberId,
                 transactionId, sqlInt(MagmaSettings::instance().checkoutTtlSeconds));
 
             const bool taxInclusive = planRows[0]["tax_inclusive"].isNull()
@@ -280,7 +357,7 @@ namespace data_support::services {
                 "status, payer_msisdn) VALUES ($1,$2,$3,'BUNDLE',$4,$5,$6,$7,$8,$9,$10,'PENDING',$11)",
                 transactionId, businessId, subscriberId, price, tax.tax, tax.net,
                 toJsonString(tax.breakdown), dto.paymentMethod, provider, internalReference,
-                dto.msisdn);
+                subscriberMsisdn);
 
             const std::string callbackUrl =
                 MagmaSettings::instance().portalBaseUrl + "/api/v1/magma/webhooks/" +
@@ -288,10 +365,10 @@ namespace data_support::services {
 
             PaymentInitiation payment;
             if (lowerCopy(dto.paymentMethod) == "card") {
-                payment = co_await payments_.initiateCard(businessId, dto.email, price,
+                payment = co_await payments_.initiateCard(businessId, subscriberEmail, price,
                                                           internalReference, callbackUrl);
             } else {
-                payment = co_await payments_.initiateMomo(businessId, dto.msisdn, dto.customerName,
+                payment = co_await payments_.initiateMomo(businessId, subscriberMsisdn, subscriberName,
                                                           dto.paymentMethod, price,
                                                           internalReference, "MagmaNet " +
                                                               planRows[0]["name"].as<std::string>(),
@@ -324,7 +401,11 @@ namespace data_support::services {
             result["internalReference"] = internalReference;
             result["amount"] = price;
             result["currency"] = MagmaSettings::instance().defaultCurrency;
-            result["plan"] = planRows[0]["plan_code"].as<std::string>();
+            result["plan"] = planCode;
+            result["planId"] = planId;
+            result["zoneId"] = zoneId;
+            result["zoneCode"] = zoneCode;
+            result["planName"] = planRows[0]["name"].as<std::string>();
             result["provider"] = payment.provider;
             result["providerReference"] = payment.providerReference;
             result["instruction"] = payment.instruction;

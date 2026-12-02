@@ -69,6 +69,22 @@ namespace data_support::services::magma {
     }
 
     /**
+     * PIN policy for the quick portal credential.
+     * Returns an empty string when acceptable, otherwise the reason to show.
+     */
+    inline std::string pinProblem(const std::string &pin) {
+        if (pin.size() < 4 || pin.size() > 8) {
+            return "PIN must be 4 to 8 digits";
+        }
+        for (char c : pin) {
+            if (c < '0' || c > '9') {
+                return "PIN must contain digits only";
+            }
+        }
+        return "";
+    }
+
+    /**
      * The bundle currently in force for a subscriber.
      *
      * Policy: an ACTIVE unlimited package wins (volume bundles pause untouched);

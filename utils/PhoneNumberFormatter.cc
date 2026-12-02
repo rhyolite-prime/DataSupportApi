@@ -49,8 +49,9 @@ namespace data_support::utils {
     }
 
     bool PhoneNumberFormatter::isValidPin(const std::string& pin) {
-        // PIN should be exactly 4 digits
-        const std::regex pattern(R"(^[0-9]{4}$)");
+        // PINs are 4 to 8 digits, matching magma::pinProblem() — the previous
+        // exactly-4-digit rule rejected valid longer PINs wherever this ran.
+        const std::regex pattern(R"(^[0-9]{4,8}$)");
         return std::regex_match(pin, pattern);
     }
 

@@ -75,6 +75,10 @@ const std::string MagmaSubscriptions::Cols::_created_at = "\"created_at\"";
 
 const std::string MagmaSubscriptions::Cols::_updated_at = "\"updated_at\"";
 
+const std::string MagmaSubscriptions::Cols::_remaining_mb = "\"remaining_mb\"";
+
+const std::string MagmaSubscriptions::Cols::_queue_position = "\"queue_position\"";
+
 
 const std::string MagmaSubscriptions::primaryKeyName = "id";
 
@@ -108,7 +112,9 @@ const std::vector<typename MagmaSubscriptions::MetaData> MagmaSubscriptions::met
 {"auto_renew","bool","boolean",1,0,0,1},
 {"throttled_at","::trantor::Date","timestamp with time zone",0,0,0,0},
 {"created_at","::trantor::Date","timestamp with time zone",0,0,0,1},
-{"updated_at","::trantor::Date","timestamp with time zone",0,0,0,1}
+{"updated_at","::trantor::Date","timestamp with time zone",0,0,0,1},
+{"remaining_mb","int64_t","bigint",8,0,0,0},
+{"queue_position","short","smallint",2,0,0,1}
 
 };
 const std::string &MagmaSubscriptions::getColumnName(size_t index) noexcept(false)
@@ -415,11 +421,25 @@ MagmaSubscriptions::MagmaSubscriptions(const Row &r, const ssize_t indexOffset) 
             }
         }
 
+        if(!r["remaining_mb"].isNull())
+        {
+
+            remainingMb_=std::make_shared<int64_t>(r["remaining_mb"].as<int64_t>());
+
+        }
+
+        if(!r["queue_position"].isNull())
+        {
+
+            queuePosition_=std::make_shared<short>(r["queue_position"].as<short>());
+
+        }
+
     }
     else
     {
         size_t offset = (size_t)indexOffset;
-        if(offset + 25 > r.size())
+        if(offset + 27 > r.size())
         {
             LOG_FATAL << "Invalid SQL result for this model";
             return;
@@ -745,13 +765,29 @@ MagmaSubscriptions::MagmaSubscriptions(const Row &r, const ssize_t indexOffset) 
             }
         }
 
+        index = offset + 25;
+        if(!r[index].isNull())
+        {
+
+            remainingMb_=std::make_shared<int64_t>(r[index].as<int64_t>());
+
+        }
+
+        index = offset + 26;
+        if(!r[index].isNull())
+        {
+
+            queuePosition_=std::make_shared<short>(r[index].as<short>());
+
+        }
+
     }
 
 }
 
 MagmaSubscriptions::MagmaSubscriptions(const Json::Value &pJson, const std::vector<std::string> &pMasqueradingVector) noexcept(false)
 {
-    if(pMasqueradingVector.size() != 25)
+    if(pMasqueradingVector.size() != 27)
     {
         LOG_ERROR << "Bad masquerading vector";
         return;
@@ -1112,6 +1148,24 @@ MagmaSubscriptions::MagmaSubscriptions(const Json::Value &pJson, const std::vect
                 }
                 updatedAt_=std::make_shared<::trantor::Date>(t*1000000+decimalNum);
             }
+        }
+    }
+
+    if(!pMasqueradingVector[25].empty() && pJson.isMember(pMasqueradingVector[25]))
+    {
+        dirtyFlag_[25] = true;
+        if(!pJson[pMasqueradingVector[25]].isNull())
+        {
+            remainingMb_=std::make_shared<int64_t>((int64_t)pJson[pMasqueradingVector[25]].asInt64());
+        }
+    }
+
+    if(!pMasqueradingVector[26].empty() && pJson.isMember(pMasqueradingVector[26]))
+    {
+        dirtyFlag_[26] = true;
+        if(!pJson[pMasqueradingVector[26]].isNull())
+        {
+            queuePosition_=std::make_shared<short>((short)pJson[pMasqueradingVector[26]].asInt64());
         }
     }
 
@@ -1478,12 +1532,30 @@ MagmaSubscriptions::MagmaSubscriptions(const Json::Value &pJson) noexcept(false)
         }
     }
 
+    if(pJson.isMember("remaining_mb"))
+    {
+        dirtyFlag_[25]=true;
+        if(!pJson["remaining_mb"].isNull())
+        {
+            remainingMb_=std::make_shared<int64_t>((int64_t)pJson["remaining_mb"].asInt64());
+        }
+    }
+
+    if(pJson.isMember("queue_position"))
+    {
+        dirtyFlag_[26]=true;
+        if(!pJson["queue_position"].isNull())
+        {
+            queuePosition_=std::make_shared<short>((short)pJson["queue_position"].asInt64());
+        }
+    }
+
 }
 
 void MagmaSubscriptions::updateByMasqueradedJson(const Json::Value &pJson,
                                             const std::vector<std::string> &pMasqueradingVector) noexcept(false)
 {
-    if(pMasqueradingVector.size() != 25)
+    if(pMasqueradingVector.size() != 27)
     {
         LOG_ERROR << "Bad masquerading vector";
         return;
@@ -1846,6 +1918,24 @@ void MagmaSubscriptions::updateByMasqueradedJson(const Json::Value &pJson,
         }
     }
 
+    if(!pMasqueradingVector[25].empty() && pJson.isMember(pMasqueradingVector[25]))
+    {
+        dirtyFlag_[25] = true;
+        if(!pJson[pMasqueradingVector[25]].isNull())
+        {
+            remainingMb_=std::make_shared<int64_t>((int64_t)pJson[pMasqueradingVector[25]].asInt64());
+        }
+    }
+
+    if(!pMasqueradingVector[26].empty() && pJson.isMember(pMasqueradingVector[26]))
+    {
+        dirtyFlag_[26] = true;
+        if(!pJson[pMasqueradingVector[26]].isNull())
+        {
+            queuePosition_=std::make_shared<short>((short)pJson[pMasqueradingVector[26]].asInt64());
+        }
+    }
+
 }
 
 void MagmaSubscriptions::updateByJson(const Json::Value &pJson) noexcept(false)
@@ -2205,6 +2295,24 @@ void MagmaSubscriptions::updateByJson(const Json::Value &pJson) noexcept(false)
                 }
                 updatedAt_=std::make_shared<::trantor::Date>(t*1000000+decimalNum);
             }
+        }
+    }
+
+    if(pJson.isMember("remaining_mb"))
+    {
+        dirtyFlag_[25] = true;
+        if(!pJson["remaining_mb"].isNull())
+        {
+            remainingMb_=std::make_shared<int64_t>((int64_t)pJson["remaining_mb"].asInt64());
+        }
+    }
+
+    if(pJson.isMember("queue_position"))
+    {
+        dirtyFlag_[26] = true;
+        if(!pJson["queue_position"].isNull())
+        {
+            queuePosition_=std::make_shared<short>((short)pJson["queue_position"].asInt64());
         }
     }
 
@@ -2760,6 +2868,45 @@ void MagmaSubscriptions::setUpdatedAt(const ::trantor::Date &pUpdatedAt) noexcep
     dirtyFlag_[24] = true;
 }
 
+const int64_t &MagmaSubscriptions::getValueOfRemainingMb() const noexcept
+{
+    static const int64_t defaultValue = int64_t();
+    if(remainingMb_)
+        return *remainingMb_;
+    return defaultValue;
+}
+const std::shared_ptr<int64_t> &MagmaSubscriptions::getRemainingMb() const noexcept
+{
+    return remainingMb_;
+}
+void MagmaSubscriptions::setRemainingMb(const int64_t &pRemainingMb) noexcept
+{
+    remainingMb_ = std::make_shared<int64_t>(pRemainingMb);
+    dirtyFlag_[25] = true;
+}
+void MagmaSubscriptions::setRemainingMbToNull() noexcept
+{
+    remainingMb_.reset();
+    dirtyFlag_[25] = true;
+}
+
+const short &MagmaSubscriptions::getValueOfQueuePosition() const noexcept
+{
+    static const short defaultValue = short();
+    if(queuePosition_)
+        return *queuePosition_;
+    return defaultValue;
+}
+const std::shared_ptr<short> &MagmaSubscriptions::getQueuePosition() const noexcept
+{
+    return queuePosition_;
+}
+void MagmaSubscriptions::setQueuePosition(const short &pQueuePosition) noexcept
+{
+    queuePosition_ = std::make_shared<short>(pQueuePosition);
+    dirtyFlag_[26] = true;
+}
+
 void MagmaSubscriptions::updateId(const uint64_t id)
 {
 }
@@ -2792,7 +2939,9 @@ const std::vector<std::string> &MagmaSubscriptions::insertColumns() noexcept
         "auto_renew",
         "throttled_at",
         "created_at",
-        "updated_at"
+        "updated_at",
+        "remaining_mb",
+        "queue_position"
 
     };
     return inCols;
@@ -3101,6 +3250,30 @@ void MagmaSubscriptions::outputArgs(drogon::orm::internal::SqlBinder &binder) co
         }
     }
 
+    if(dirtyFlag_[25])
+    {
+        if(getRemainingMb())
+        {
+            binder << getValueOfRemainingMb();
+        }
+        else
+        {
+            binder << nullptr;
+        }
+    }
+
+    if(dirtyFlag_[26])
+    {
+        if(getQueuePosition())
+        {
+            binder << getValueOfQueuePosition();
+        }
+        else
+        {
+            binder << nullptr;
+        }
+    }
+
 }
 
 const std::vector<std::string> MagmaSubscriptions::updateColumns() const
@@ -3230,6 +3403,16 @@ const std::vector<std::string> MagmaSubscriptions::updateColumns() const
     if(dirtyFlag_[24])
     {
         ret.push_back(getColumnName(24));
+    }
+
+    if(dirtyFlag_[25])
+    {
+        ret.push_back(getColumnName(25));
+    }
+
+    if(dirtyFlag_[26])
+    {
+        ret.push_back(getColumnName(26));
     }
 
     return ret;
@@ -3538,6 +3721,30 @@ void MagmaSubscriptions::updateArgs(drogon::orm::internal::SqlBinder &binder) co
         }
     }
 
+    if(dirtyFlag_[25])
+    {
+        if(getRemainingMb())
+        {
+            binder << getValueOfRemainingMb();
+        }
+        else
+        {
+            binder << nullptr;
+        }
+    }
+
+    if(dirtyFlag_[26])
+    {
+        if(getQueuePosition())
+        {
+            binder << getValueOfQueuePosition();
+        }
+        else
+        {
+            binder << nullptr;
+        }
+    }
+
 }
 Json::Value MagmaSubscriptions::toJson() const
 {
@@ -3818,6 +4025,28 @@ Json::Value MagmaSubscriptions::toJson() const
         ret["updated_at"]=Json::Value();
     }
 
+    if(getRemainingMb())
+    {
+
+        ret["remaining_mb"]=(Json::Int64)getValueOfRemainingMb();
+
+    }
+    else
+    {
+        ret["remaining_mb"]=Json::Value();
+    }
+
+    if(getQueuePosition())
+    {
+
+        ret["queue_position"]=getValueOfQueuePosition();
+
+    }
+    else
+    {
+        ret["queue_position"]=Json::Value();
+    }
+
     return ret;
 }
 
@@ -3830,7 +4059,7 @@ Json::Value MagmaSubscriptions::toMasqueradedJson(
     const std::vector<std::string> &pMasqueradingVector) const
 {
     Json::Value ret;
-    if(pMasqueradingVector.size() == 25)
+    if(pMasqueradingVector.size() == 27)
     {
 
         if(!pMasqueradingVector[0].empty())
@@ -4183,6 +4412,34 @@ Json::Value MagmaSubscriptions::toMasqueradedJson(
             }
         }
 
+        if(!pMasqueradingVector[25].empty())
+        {
+            if(getRemainingMb())
+            {
+
+                ret[pMasqueradingVector[25]]=(Json::Int64)getValueOfRemainingMb();
+
+            }
+            else
+            {
+                ret[pMasqueradingVector[25]]=Json::Value();
+            }
+        }
+
+        if(!pMasqueradingVector[26].empty())
+        {
+            if(getQueuePosition())
+            {
+
+                ret[pMasqueradingVector[26]]=getValueOfQueuePosition();
+
+            }
+            else
+            {
+                ret[pMasqueradingVector[26]]=Json::Value();
+            }
+        }
+
         return ret;
     }
     LOG_ERROR << "Masquerade failed";
@@ -4462,6 +4719,28 @@ Json::Value MagmaSubscriptions::toMasqueradedJson(
         ret["updated_at"]=Json::Value();
     }
 
+    if(getRemainingMb())
+    {
+
+        ret["remaining_mb"]=(Json::Int64)getValueOfRemainingMb();
+
+    }
+    else
+    {
+        ret["remaining_mb"]=Json::Value();
+    }
+
+    if(getQueuePosition())
+    {
+
+        ret["queue_position"]=getValueOfQueuePosition();
+
+    }
+    else
+    {
+        ret["queue_position"]=Json::Value();
+    }
+
     return ret;
 }
 
@@ -4666,13 +4945,25 @@ bool MagmaSubscriptions::validateJsonForCreation(const Json::Value &pJson, std::
             return false;
     }
 
+    if(pJson.isMember("remaining_mb"))
+    {
+        if(!validJsonOfField(25, "remaining_mb", pJson["remaining_mb"], err, true))
+            return false;
+    }
+
+    if(pJson.isMember("queue_position"))
+    {
+        if(!validJsonOfField(26, "queue_position", pJson["queue_position"], err, true))
+            return false;
+    }
+
     return true;
 }
 bool MagmaSubscriptions::validateMasqueradedJsonForCreation(const Json::Value &pJson,
                                                             const std::vector<std::string> &pMasqueradingVector,
                                                             std::string &err)
 {
-    if(pMasqueradingVector.size() != 25)
+    if(pMasqueradingVector.size() != 27)
     {
         err = "Bad masquerading vector";
         return false;
@@ -4977,6 +5268,26 @@ bool MagmaSubscriptions::validateMasqueradedJsonForCreation(const Json::Value &p
 
       }
 
+      if(!pMasqueradingVector[25].empty())
+      {
+          if(pJson.isMember(pMasqueradingVector[25]))
+          {
+              if(!validJsonOfField(25, pMasqueradingVector[25], pJson[pMasqueradingVector[25]], err, true))
+                  return false;
+          }
+
+      }
+
+      if(!pMasqueradingVector[26].empty())
+      {
+          if(pJson.isMember(pMasqueradingVector[26]))
+          {
+              if(!validJsonOfField(26, pMasqueradingVector[26], pJson[pMasqueradingVector[26]], err, true))
+                  return false;
+          }
+
+      }
+
     }
     catch(const Json::LogicError &e)
     {
@@ -5144,13 +5455,25 @@ bool MagmaSubscriptions::validateJsonForUpdate(const Json::Value &pJson, std::st
             return false;
     }
 
+    if(pJson.isMember("remaining_mb"))
+    {
+        if(!validJsonOfField(25, "remaining_mb", pJson["remaining_mb"], err, false))
+            return false;
+    }
+
+    if(pJson.isMember("queue_position"))
+    {
+        if(!validJsonOfField(26, "queue_position", pJson["queue_position"], err, false))
+            return false;
+    }
+
     return true;
 }
 bool MagmaSubscriptions::validateMasqueradedJsonForUpdate(const Json::Value &pJson,
                                                           const std::vector<std::string> &pMasqueradingVector,
                                                           std::string &err)
 {
-    if(pMasqueradingVector.size() != 25)
+    if(pMasqueradingVector.size() != 27)
     {
         err = "Bad masquerading vector";
         return false;
@@ -5310,6 +5633,18 @@ bool MagmaSubscriptions::validateMasqueradedJsonForUpdate(const Json::Value &pJs
       if(!pMasqueradingVector[24].empty() && pJson.isMember(pMasqueradingVector[24]))
       {
           if(!validJsonOfField(24, pMasqueradingVector[24], pJson[pMasqueradingVector[24]], err, false))
+              return false;
+      }
+
+      if(!pMasqueradingVector[25].empty() && pJson.isMember(pMasqueradingVector[25]))
+      {
+          if(!validJsonOfField(25, pMasqueradingVector[25], pJson[pMasqueradingVector[25]], err, false))
+              return false;
+      }
+
+      if(!pMasqueradingVector[26].empty() && pJson.isMember(pMasqueradingVector[26]))
+      {
+          if(!validJsonOfField(26, pMasqueradingVector[26], pJson[pMasqueradingVector[26]], err, false))
               return false;
       }
 
@@ -5728,6 +6063,37 @@ bool MagmaSubscriptions::validJsonOfField(size_t index,
             }
 
             if(!pJson.isString())
+            {
+                err="Type error in the "+fieldName+" field";
+                return false;
+            }
+
+            break;
+
+        case 25:
+
+            if(pJson.isNull())
+            {
+                return true;
+            }
+
+            if(!pJson.isInt64())
+            {
+                err="Type error in the "+fieldName+" field";
+                return false;
+            }
+
+            break;
+
+        case 26:
+
+            if(pJson.isNull())
+            {
+                err="The " + fieldName + " column cannot be null";
+                return false;
+            }
+
+            if(!pJson.isInt())
             {
                 err="Type error in the "+fieldName+" field";
                 return false;

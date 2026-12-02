@@ -1029,7 +1029,7 @@ used in `dto/waec_voucher/WaecMerchantAuthDto.h`.
 | `DataPlanDto.h` | plan fields, zone scope list |
 | `SubscriberDto.h` | identity, KYC, consent, address |
 | `ClientDeviceDto.h` | MAC, label, block state |
-| `CheckoutIntentDto.h` | zoneCode, planCode, mac, ip, msisdn |
+| `CheckoutIntentDto.h` | zoneId, planId, mac, ip, msisdn (subscriberId resolved server-side) |
 | `PaymentCallbackDto.h` | provider, reference, amount, status, raw payload |
 | `SubscriptionDto.h` | activation/extend/terminate requests |
 | `SessionDto.h` | live session view |
@@ -1070,7 +1070,8 @@ restricted to the portal origin.
 |---|---|
 | GET | `/magma/portal/bootstrap?zone=ACC-MADINA-01&mac=...&ip=...` |
 | GET | `/magma/portal/plans?zone=...` |
-| POST | `/magma/portal/checkout` |
+| POST | `/magma/portal/checkout/guest` |
+| POST | `/magma/portal/checkout/auth` (subscriber Bearer JWT) |
 | GET | `/magma/portal/checkout/{intentId}` |
 | POST | `/magma/portal/voucher` |
 | POST | `/magma/portal/otp/request` |
@@ -1149,7 +1150,7 @@ sequenceDiagram
     P->>A: GET /portal/bootstrap
     A-->>P: branding + plans + any active session
     U->>P: pick plan, enter MoMo number
-    P->>A: POST /portal/checkout
+    P->>A: POST /portal/checkout/guest (msisdn) or /checkout/auth (Bearer JWT)
     A->>A: create intent + transaction (PENDING)
     A->>PSP: direct-receive-money / checkout
     PSP-->>U: MoMo approval prompt

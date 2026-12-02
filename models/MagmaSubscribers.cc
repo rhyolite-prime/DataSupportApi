@@ -67,6 +67,20 @@ const std::string MagmaSubscribers::Cols::_created_at = "\"created_at\"";
 
 const std::string MagmaSubscribers::Cols::_updated_at = "\"updated_at\"";
 
+const std::string MagmaSubscribers::Cols::_password_hash = "\"password_hash\"";
+
+const std::string MagmaSubscribers::Cols::_password_set_at = "\"password_set_at\"";
+
+const std::string MagmaSubscribers::Cols::_failed_logins = "\"failed_logins\"";
+
+const std::string MagmaSubscribers::Cols::_locked_until = "\"locked_until\"";
+
+const std::string MagmaSubscribers::Cols::_otp_hash = "\"otp_hash\"";
+
+const std::string MagmaSubscribers::Cols::_otp_expires_at = "\"otp_expires_at\"";
+
+const std::string MagmaSubscribers::Cols::_otp_attempts = "\"otp_attempts\"";
+
 
 const std::string MagmaSubscribers::primaryKeyName = "id";
 
@@ -98,7 +112,14 @@ const std::vector<typename MagmaSubscribers::MetaData> MagmaSubscribers::metaDat
 {"first_seen_at","::trantor::Date","timestamp with time zone",0,0,0,0},
 {"last_seen_at","::trantor::Date","timestamp with time zone",0,0,0,0},
 {"created_at","::trantor::Date","timestamp with time zone",0,0,0,1},
-{"updated_at","::trantor::Date","timestamp with time zone",0,0,0,1}
+{"updated_at","::trantor::Date","timestamp with time zone",0,0,0,1},
+{"password_hash","std::string","text",0,0,0,0},
+{"password_set_at","::trantor::Date","timestamp with time zone",0,0,0,0},
+{"failed_logins","short","smallint",2,0,0,1},
+{"locked_until","::trantor::Date","timestamp with time zone",0,0,0,0},
+{"otp_hash","std::string","text",0,0,0,0},
+{"otp_expires_at","::trantor::Date","timestamp with time zone",0,0,0,0},
+{"otp_attempts","short","smallint",2,0,0,1}
 
 };
 const std::string &MagmaSubscribers::getColumnName(size_t index) noexcept(false)
@@ -357,11 +378,111 @@ MagmaSubscribers::MagmaSubscribers(const Row &r, const ssize_t indexOffset) noex
             }
         }
 
+        if(!r["password_hash"].isNull())
+        {
+
+            passwordHash_=std::make_shared<std::string>(r["password_hash"].as<std::string>());
+
+        }
+
+        if(!r["password_set_at"].isNull())
+        {
+            auto timeStr = r["password_set_at"].as<std::string>();
+            struct tm stm;
+            memset(&stm,0,sizeof(stm));
+            stm.tm_isdst = -1;
+            auto p = strptime(timeStr.c_str(),"%Y-%m-%d %H:%M:%S",&stm);
+            time_t t = mktime(&stm);
+            size_t decimalNum = 0;
+            if(p)
+            {
+                if(*p=='.')
+                {
+                    std::string decimals(p+1,&timeStr[timeStr.length()]);
+                    while(decimals.length()<6)
+                    {
+                        decimals += "0";
+                    }
+                    decimalNum = (size_t)atol(decimals.c_str());
+                }
+                passwordSetAt_=std::make_shared<::trantor::Date>(t*1000000+decimalNum);
+            }
+        }
+
+        if(!r["failed_logins"].isNull())
+        {
+
+            failedLogins_=std::make_shared<short>(r["failed_logins"].as<short>());
+
+        }
+
+        if(!r["locked_until"].isNull())
+        {
+            auto timeStr = r["locked_until"].as<std::string>();
+            struct tm stm;
+            memset(&stm,0,sizeof(stm));
+            stm.tm_isdst = -1;
+            auto p = strptime(timeStr.c_str(),"%Y-%m-%d %H:%M:%S",&stm);
+            time_t t = mktime(&stm);
+            size_t decimalNum = 0;
+            if(p)
+            {
+                if(*p=='.')
+                {
+                    std::string decimals(p+1,&timeStr[timeStr.length()]);
+                    while(decimals.length()<6)
+                    {
+                        decimals += "0";
+                    }
+                    decimalNum = (size_t)atol(decimals.c_str());
+                }
+                lockedUntil_=std::make_shared<::trantor::Date>(t*1000000+decimalNum);
+            }
+        }
+
+        if(!r["otp_hash"].isNull())
+        {
+
+            otpHash_=std::make_shared<std::string>(r["otp_hash"].as<std::string>());
+
+        }
+
+        if(!r["otp_expires_at"].isNull())
+        {
+            auto timeStr = r["otp_expires_at"].as<std::string>();
+            struct tm stm;
+            memset(&stm,0,sizeof(stm));
+            stm.tm_isdst = -1;
+            auto p = strptime(timeStr.c_str(),"%Y-%m-%d %H:%M:%S",&stm);
+            time_t t = mktime(&stm);
+            size_t decimalNum = 0;
+            if(p)
+            {
+                if(*p=='.')
+                {
+                    std::string decimals(p+1,&timeStr[timeStr.length()]);
+                    while(decimals.length()<6)
+                    {
+                        decimals += "0";
+                    }
+                    decimalNum = (size_t)atol(decimals.c_str());
+                }
+                otpExpiresAt_=std::make_shared<::trantor::Date>(t*1000000+decimalNum);
+            }
+        }
+
+        if(!r["otp_attempts"].isNull())
+        {
+
+            otpAttempts_=std::make_shared<short>(r["otp_attempts"].as<short>());
+
+        }
+
     }
     else
     {
         size_t offset = (size_t)indexOffset;
-        if(offset + 23 > r.size())
+        if(offset + 30 > r.size())
         {
             LOG_FATAL << "Invalid SQL result for this model";
             return;
@@ -637,13 +758,120 @@ MagmaSubscribers::MagmaSubscribers(const Row &r, const ssize_t indexOffset) noex
             }
         }
 
+        index = offset + 23;
+        if(!r[index].isNull())
+        {
+
+            passwordHash_=std::make_shared<std::string>(r[index].as<std::string>());
+
+        }
+
+        index = offset + 24;
+        if(!r[index].isNull())
+        {
+            auto timeStr = r[index].as<std::string>();
+            struct tm stm;
+            memset(&stm,0,sizeof(stm));
+            stm.tm_isdst = -1;
+            auto p = strptime(timeStr.c_str(),"%Y-%m-%d %H:%M:%S",&stm);
+            time_t t = mktime(&stm);
+            size_t decimalNum = 0;
+            if(p)
+            {
+                if(*p=='.')
+                {
+                    std::string decimals(p+1,&timeStr[timeStr.length()]);
+                    while(decimals.length()<6)
+                    {
+                        decimals += "0";
+                    }
+                    decimalNum = (size_t)atol(decimals.c_str());
+                }
+                passwordSetAt_=std::make_shared<::trantor::Date>(t*1000000+decimalNum);
+            }
+        }
+
+        index = offset + 25;
+        if(!r[index].isNull())
+        {
+
+            failedLogins_=std::make_shared<short>(r[index].as<short>());
+
+        }
+
+        index = offset + 26;
+        if(!r[index].isNull())
+        {
+            auto timeStr = r[index].as<std::string>();
+            struct tm stm;
+            memset(&stm,0,sizeof(stm));
+            stm.tm_isdst = -1;
+            auto p = strptime(timeStr.c_str(),"%Y-%m-%d %H:%M:%S",&stm);
+            time_t t = mktime(&stm);
+            size_t decimalNum = 0;
+            if(p)
+            {
+                if(*p=='.')
+                {
+                    std::string decimals(p+1,&timeStr[timeStr.length()]);
+                    while(decimals.length()<6)
+                    {
+                        decimals += "0";
+                    }
+                    decimalNum = (size_t)atol(decimals.c_str());
+                }
+                lockedUntil_=std::make_shared<::trantor::Date>(t*1000000+decimalNum);
+            }
+        }
+
+        index = offset + 27;
+        if(!r[index].isNull())
+        {
+
+            otpHash_=std::make_shared<std::string>(r[index].as<std::string>());
+
+        }
+
+        index = offset + 28;
+        if(!r[index].isNull())
+        {
+            auto timeStr = r[index].as<std::string>();
+            struct tm stm;
+            memset(&stm,0,sizeof(stm));
+            stm.tm_isdst = -1;
+            auto p = strptime(timeStr.c_str(),"%Y-%m-%d %H:%M:%S",&stm);
+            time_t t = mktime(&stm);
+            size_t decimalNum = 0;
+            if(p)
+            {
+                if(*p=='.')
+                {
+                    std::string decimals(p+1,&timeStr[timeStr.length()]);
+                    while(decimals.length()<6)
+                    {
+                        decimals += "0";
+                    }
+                    decimalNum = (size_t)atol(decimals.c_str());
+                }
+                otpExpiresAt_=std::make_shared<::trantor::Date>(t*1000000+decimalNum);
+            }
+        }
+
+        index = offset + 29;
+        if(!r[index].isNull())
+        {
+
+            otpAttempts_=std::make_shared<short>(r[index].as<short>());
+
+        }
+
     }
 
 }
 
 MagmaSubscribers::MagmaSubscribers(const Json::Value &pJson, const std::vector<std::string> &pMasqueradingVector) noexcept(false)
 {
-    if(pMasqueradingVector.size() != 23)
+    if(pMasqueradingVector.size() != 30)
     {
         LOG_ERROR << "Bad masquerading vector";
         return;
@@ -948,6 +1176,126 @@ MagmaSubscribers::MagmaSubscribers(const Json::Value &pJson, const std::vector<s
                 }
                 updatedAt_=std::make_shared<::trantor::Date>(t*1000000+decimalNum);
             }
+        }
+    }
+
+    if(!pMasqueradingVector[23].empty() && pJson.isMember(pMasqueradingVector[23]))
+    {
+        dirtyFlag_[23] = true;
+        if(!pJson[pMasqueradingVector[23]].isNull())
+        {
+            passwordHash_=std::make_shared<std::string>(pJson[pMasqueradingVector[23]].asString());
+        }
+    }
+
+    if(!pMasqueradingVector[24].empty() && pJson.isMember(pMasqueradingVector[24]))
+    {
+        dirtyFlag_[24] = true;
+        if(!pJson[pMasqueradingVector[24]].isNull())
+        {
+            auto timeStr = pJson[pMasqueradingVector[24]].asString();
+            struct tm stm;
+            memset(&stm,0,sizeof(stm));
+            stm.tm_isdst = -1;
+            auto p = strptime(timeStr.c_str(),"%Y-%m-%d %H:%M:%S",&stm);
+            time_t t = mktime(&stm);
+            size_t decimalNum = 0;
+            if(p)
+            {
+                if(*p=='.')
+                {
+                    std::string decimals(p+1,&timeStr[timeStr.length()]);
+                    while(decimals.length()<6)
+                    {
+                        decimals += "0";
+                    }
+                    decimalNum = (size_t)atol(decimals.c_str());
+                }
+                passwordSetAt_=std::make_shared<::trantor::Date>(t*1000000+decimalNum);
+            }
+        }
+    }
+
+    if(!pMasqueradingVector[25].empty() && pJson.isMember(pMasqueradingVector[25]))
+    {
+        dirtyFlag_[25] = true;
+        if(!pJson[pMasqueradingVector[25]].isNull())
+        {
+            failedLogins_=std::make_shared<short>((short)pJson[pMasqueradingVector[25]].asInt64());
+        }
+    }
+
+    if(!pMasqueradingVector[26].empty() && pJson.isMember(pMasqueradingVector[26]))
+    {
+        dirtyFlag_[26] = true;
+        if(!pJson[pMasqueradingVector[26]].isNull())
+        {
+            auto timeStr = pJson[pMasqueradingVector[26]].asString();
+            struct tm stm;
+            memset(&stm,0,sizeof(stm));
+            stm.tm_isdst = -1;
+            auto p = strptime(timeStr.c_str(),"%Y-%m-%d %H:%M:%S",&stm);
+            time_t t = mktime(&stm);
+            size_t decimalNum = 0;
+            if(p)
+            {
+                if(*p=='.')
+                {
+                    std::string decimals(p+1,&timeStr[timeStr.length()]);
+                    while(decimals.length()<6)
+                    {
+                        decimals += "0";
+                    }
+                    decimalNum = (size_t)atol(decimals.c_str());
+                }
+                lockedUntil_=std::make_shared<::trantor::Date>(t*1000000+decimalNum);
+            }
+        }
+    }
+
+    if(!pMasqueradingVector[27].empty() && pJson.isMember(pMasqueradingVector[27]))
+    {
+        dirtyFlag_[27] = true;
+        if(!pJson[pMasqueradingVector[27]].isNull())
+        {
+            otpHash_=std::make_shared<std::string>(pJson[pMasqueradingVector[27]].asString());
+        }
+    }
+
+    if(!pMasqueradingVector[28].empty() && pJson.isMember(pMasqueradingVector[28]))
+    {
+        dirtyFlag_[28] = true;
+        if(!pJson[pMasqueradingVector[28]].isNull())
+        {
+            auto timeStr = pJson[pMasqueradingVector[28]].asString();
+            struct tm stm;
+            memset(&stm,0,sizeof(stm));
+            stm.tm_isdst = -1;
+            auto p = strptime(timeStr.c_str(),"%Y-%m-%d %H:%M:%S",&stm);
+            time_t t = mktime(&stm);
+            size_t decimalNum = 0;
+            if(p)
+            {
+                if(*p=='.')
+                {
+                    std::string decimals(p+1,&timeStr[timeStr.length()]);
+                    while(decimals.length()<6)
+                    {
+                        decimals += "0";
+                    }
+                    decimalNum = (size_t)atol(decimals.c_str());
+                }
+                otpExpiresAt_=std::make_shared<::trantor::Date>(t*1000000+decimalNum);
+            }
+        }
+    }
+
+    if(!pMasqueradingVector[29].empty() && pJson.isMember(pMasqueradingVector[29]))
+    {
+        dirtyFlag_[29] = true;
+        if(!pJson[pMasqueradingVector[29]].isNull())
+        {
+            otpAttempts_=std::make_shared<short>((short)pJson[pMasqueradingVector[29]].asInt64());
         }
     }
 
@@ -1258,12 +1606,132 @@ MagmaSubscribers::MagmaSubscribers(const Json::Value &pJson) noexcept(false)
         }
     }
 
+    if(pJson.isMember("password_hash"))
+    {
+        dirtyFlag_[23]=true;
+        if(!pJson["password_hash"].isNull())
+        {
+            passwordHash_=std::make_shared<std::string>(pJson["password_hash"].asString());
+        }
+    }
+
+    if(pJson.isMember("password_set_at"))
+    {
+        dirtyFlag_[24]=true;
+        if(!pJson["password_set_at"].isNull())
+        {
+            auto timeStr = pJson["password_set_at"].asString();
+            struct tm stm;
+            memset(&stm,0,sizeof(stm));
+            stm.tm_isdst = -1;
+            auto p = strptime(timeStr.c_str(),"%Y-%m-%d %H:%M:%S",&stm);
+            time_t t = mktime(&stm);
+            size_t decimalNum = 0;
+            if(p)
+            {
+                if(*p=='.')
+                {
+                    std::string decimals(p+1,&timeStr[timeStr.length()]);
+                    while(decimals.length()<6)
+                    {
+                        decimals += "0";
+                    }
+                    decimalNum = (size_t)atol(decimals.c_str());
+                }
+                passwordSetAt_=std::make_shared<::trantor::Date>(t*1000000+decimalNum);
+            }
+        }
+    }
+
+    if(pJson.isMember("failed_logins"))
+    {
+        dirtyFlag_[25]=true;
+        if(!pJson["failed_logins"].isNull())
+        {
+            failedLogins_=std::make_shared<short>((short)pJson["failed_logins"].asInt64());
+        }
+    }
+
+    if(pJson.isMember("locked_until"))
+    {
+        dirtyFlag_[26]=true;
+        if(!pJson["locked_until"].isNull())
+        {
+            auto timeStr = pJson["locked_until"].asString();
+            struct tm stm;
+            memset(&stm,0,sizeof(stm));
+            stm.tm_isdst = -1;
+            auto p = strptime(timeStr.c_str(),"%Y-%m-%d %H:%M:%S",&stm);
+            time_t t = mktime(&stm);
+            size_t decimalNum = 0;
+            if(p)
+            {
+                if(*p=='.')
+                {
+                    std::string decimals(p+1,&timeStr[timeStr.length()]);
+                    while(decimals.length()<6)
+                    {
+                        decimals += "0";
+                    }
+                    decimalNum = (size_t)atol(decimals.c_str());
+                }
+                lockedUntil_=std::make_shared<::trantor::Date>(t*1000000+decimalNum);
+            }
+        }
+    }
+
+    if(pJson.isMember("otp_hash"))
+    {
+        dirtyFlag_[27]=true;
+        if(!pJson["otp_hash"].isNull())
+        {
+            otpHash_=std::make_shared<std::string>(pJson["otp_hash"].asString());
+        }
+    }
+
+    if(pJson.isMember("otp_expires_at"))
+    {
+        dirtyFlag_[28]=true;
+        if(!pJson["otp_expires_at"].isNull())
+        {
+            auto timeStr = pJson["otp_expires_at"].asString();
+            struct tm stm;
+            memset(&stm,0,sizeof(stm));
+            stm.tm_isdst = -1;
+            auto p = strptime(timeStr.c_str(),"%Y-%m-%d %H:%M:%S",&stm);
+            time_t t = mktime(&stm);
+            size_t decimalNum = 0;
+            if(p)
+            {
+                if(*p=='.')
+                {
+                    std::string decimals(p+1,&timeStr[timeStr.length()]);
+                    while(decimals.length()<6)
+                    {
+                        decimals += "0";
+                    }
+                    decimalNum = (size_t)atol(decimals.c_str());
+                }
+                otpExpiresAt_=std::make_shared<::trantor::Date>(t*1000000+decimalNum);
+            }
+        }
+    }
+
+    if(pJson.isMember("otp_attempts"))
+    {
+        dirtyFlag_[29]=true;
+        if(!pJson["otp_attempts"].isNull())
+        {
+            otpAttempts_=std::make_shared<short>((short)pJson["otp_attempts"].asInt64());
+        }
+    }
+
 }
 
 void MagmaSubscribers::updateByMasqueradedJson(const Json::Value &pJson,
                                             const std::vector<std::string> &pMasqueradingVector) noexcept(false)
 {
-    if(pMasqueradingVector.size() != 23)
+    if(pMasqueradingVector.size() != 30)
     {
         LOG_ERROR << "Bad masquerading vector";
         return;
@@ -1570,6 +2038,126 @@ void MagmaSubscribers::updateByMasqueradedJson(const Json::Value &pJson,
         }
     }
 
+    if(!pMasqueradingVector[23].empty() && pJson.isMember(pMasqueradingVector[23]))
+    {
+        dirtyFlag_[23] = true;
+        if(!pJson[pMasqueradingVector[23]].isNull())
+        {
+            passwordHash_=std::make_shared<std::string>(pJson[pMasqueradingVector[23]].asString());
+        }
+    }
+
+    if(!pMasqueradingVector[24].empty() && pJson.isMember(pMasqueradingVector[24]))
+    {
+        dirtyFlag_[24] = true;
+        if(!pJson[pMasqueradingVector[24]].isNull())
+        {
+            auto timeStr = pJson[pMasqueradingVector[24]].asString();
+            struct tm stm;
+            memset(&stm,0,sizeof(stm));
+            stm.tm_isdst = -1;
+            auto p = strptime(timeStr.c_str(),"%Y-%m-%d %H:%M:%S",&stm);
+            time_t t = mktime(&stm);
+            size_t decimalNum = 0;
+            if(p)
+            {
+                if(*p=='.')
+                {
+                    std::string decimals(p+1,&timeStr[timeStr.length()]);
+                    while(decimals.length()<6)
+                    {
+                        decimals += "0";
+                    }
+                    decimalNum = (size_t)atol(decimals.c_str());
+                }
+                passwordSetAt_=std::make_shared<::trantor::Date>(t*1000000+decimalNum);
+            }
+        }
+    }
+
+    if(!pMasqueradingVector[25].empty() && pJson.isMember(pMasqueradingVector[25]))
+    {
+        dirtyFlag_[25] = true;
+        if(!pJson[pMasqueradingVector[25]].isNull())
+        {
+            failedLogins_=std::make_shared<short>((short)pJson[pMasqueradingVector[25]].asInt64());
+        }
+    }
+
+    if(!pMasqueradingVector[26].empty() && pJson.isMember(pMasqueradingVector[26]))
+    {
+        dirtyFlag_[26] = true;
+        if(!pJson[pMasqueradingVector[26]].isNull())
+        {
+            auto timeStr = pJson[pMasqueradingVector[26]].asString();
+            struct tm stm;
+            memset(&stm,0,sizeof(stm));
+            stm.tm_isdst = -1;
+            auto p = strptime(timeStr.c_str(),"%Y-%m-%d %H:%M:%S",&stm);
+            time_t t = mktime(&stm);
+            size_t decimalNum = 0;
+            if(p)
+            {
+                if(*p=='.')
+                {
+                    std::string decimals(p+1,&timeStr[timeStr.length()]);
+                    while(decimals.length()<6)
+                    {
+                        decimals += "0";
+                    }
+                    decimalNum = (size_t)atol(decimals.c_str());
+                }
+                lockedUntil_=std::make_shared<::trantor::Date>(t*1000000+decimalNum);
+            }
+        }
+    }
+
+    if(!pMasqueradingVector[27].empty() && pJson.isMember(pMasqueradingVector[27]))
+    {
+        dirtyFlag_[27] = true;
+        if(!pJson[pMasqueradingVector[27]].isNull())
+        {
+            otpHash_=std::make_shared<std::string>(pJson[pMasqueradingVector[27]].asString());
+        }
+    }
+
+    if(!pMasqueradingVector[28].empty() && pJson.isMember(pMasqueradingVector[28]))
+    {
+        dirtyFlag_[28] = true;
+        if(!pJson[pMasqueradingVector[28]].isNull())
+        {
+            auto timeStr = pJson[pMasqueradingVector[28]].asString();
+            struct tm stm;
+            memset(&stm,0,sizeof(stm));
+            stm.tm_isdst = -1;
+            auto p = strptime(timeStr.c_str(),"%Y-%m-%d %H:%M:%S",&stm);
+            time_t t = mktime(&stm);
+            size_t decimalNum = 0;
+            if(p)
+            {
+                if(*p=='.')
+                {
+                    std::string decimals(p+1,&timeStr[timeStr.length()]);
+                    while(decimals.length()<6)
+                    {
+                        decimals += "0";
+                    }
+                    decimalNum = (size_t)atol(decimals.c_str());
+                }
+                otpExpiresAt_=std::make_shared<::trantor::Date>(t*1000000+decimalNum);
+            }
+        }
+    }
+
+    if(!pMasqueradingVector[29].empty() && pJson.isMember(pMasqueradingVector[29]))
+    {
+        dirtyFlag_[29] = true;
+        if(!pJson[pMasqueradingVector[29]].isNull())
+        {
+            otpAttempts_=std::make_shared<short>((short)pJson[pMasqueradingVector[29]].asInt64());
+        }
+    }
+
 }
 
 void MagmaSubscribers::updateByJson(const Json::Value &pJson) noexcept(false)
@@ -1873,6 +2461,126 @@ void MagmaSubscribers::updateByJson(const Json::Value &pJson) noexcept(false)
                 }
                 updatedAt_=std::make_shared<::trantor::Date>(t*1000000+decimalNum);
             }
+        }
+    }
+
+    if(pJson.isMember("password_hash"))
+    {
+        dirtyFlag_[23] = true;
+        if(!pJson["password_hash"].isNull())
+        {
+            passwordHash_=std::make_shared<std::string>(pJson["password_hash"].asString());
+        }
+    }
+
+    if(pJson.isMember("password_set_at"))
+    {
+        dirtyFlag_[24] = true;
+        if(!pJson["password_set_at"].isNull())
+        {
+            auto timeStr = pJson["password_set_at"].asString();
+            struct tm stm;
+            memset(&stm,0,sizeof(stm));
+            stm.tm_isdst = -1;
+            auto p = strptime(timeStr.c_str(),"%Y-%m-%d %H:%M:%S",&stm);
+            time_t t = mktime(&stm);
+            size_t decimalNum = 0;
+            if(p)
+            {
+                if(*p=='.')
+                {
+                    std::string decimals(p+1,&timeStr[timeStr.length()]);
+                    while(decimals.length()<6)
+                    {
+                        decimals += "0";
+                    }
+                    decimalNum = (size_t)atol(decimals.c_str());
+                }
+                passwordSetAt_=std::make_shared<::trantor::Date>(t*1000000+decimalNum);
+            }
+        }
+    }
+
+    if(pJson.isMember("failed_logins"))
+    {
+        dirtyFlag_[25] = true;
+        if(!pJson["failed_logins"].isNull())
+        {
+            failedLogins_=std::make_shared<short>((short)pJson["failed_logins"].asInt64());
+        }
+    }
+
+    if(pJson.isMember("locked_until"))
+    {
+        dirtyFlag_[26] = true;
+        if(!pJson["locked_until"].isNull())
+        {
+            auto timeStr = pJson["locked_until"].asString();
+            struct tm stm;
+            memset(&stm,0,sizeof(stm));
+            stm.tm_isdst = -1;
+            auto p = strptime(timeStr.c_str(),"%Y-%m-%d %H:%M:%S",&stm);
+            time_t t = mktime(&stm);
+            size_t decimalNum = 0;
+            if(p)
+            {
+                if(*p=='.')
+                {
+                    std::string decimals(p+1,&timeStr[timeStr.length()]);
+                    while(decimals.length()<6)
+                    {
+                        decimals += "0";
+                    }
+                    decimalNum = (size_t)atol(decimals.c_str());
+                }
+                lockedUntil_=std::make_shared<::trantor::Date>(t*1000000+decimalNum);
+            }
+        }
+    }
+
+    if(pJson.isMember("otp_hash"))
+    {
+        dirtyFlag_[27] = true;
+        if(!pJson["otp_hash"].isNull())
+        {
+            otpHash_=std::make_shared<std::string>(pJson["otp_hash"].asString());
+        }
+    }
+
+    if(pJson.isMember("otp_expires_at"))
+    {
+        dirtyFlag_[28] = true;
+        if(!pJson["otp_expires_at"].isNull())
+        {
+            auto timeStr = pJson["otp_expires_at"].asString();
+            struct tm stm;
+            memset(&stm,0,sizeof(stm));
+            stm.tm_isdst = -1;
+            auto p = strptime(timeStr.c_str(),"%Y-%m-%d %H:%M:%S",&stm);
+            time_t t = mktime(&stm);
+            size_t decimalNum = 0;
+            if(p)
+            {
+                if(*p=='.')
+                {
+                    std::string decimals(p+1,&timeStr[timeStr.length()]);
+                    while(decimals.length()<6)
+                    {
+                        decimals += "0";
+                    }
+                    decimalNum = (size_t)atol(decimals.c_str());
+                }
+                otpExpiresAt_=std::make_shared<::trantor::Date>(t*1000000+decimalNum);
+            }
+        }
+    }
+
+    if(pJson.isMember("otp_attempts"))
+    {
+        dirtyFlag_[29] = true;
+        if(!pJson["otp_attempts"].isNull())
+        {
+            otpAttempts_=std::make_shared<short>((short)pJson["otp_attempts"].asInt64());
         }
     }
 
@@ -2439,6 +3147,160 @@ void MagmaSubscribers::setUpdatedAt(const ::trantor::Date &pUpdatedAt) noexcept
     dirtyFlag_[22] = true;
 }
 
+const std::string &MagmaSubscribers::getValueOfPasswordHash() const noexcept
+{
+    static const std::string defaultValue = std::string();
+    if(passwordHash_)
+        return *passwordHash_;
+    return defaultValue;
+}
+const std::shared_ptr<std::string> &MagmaSubscribers::getPasswordHash() const noexcept
+{
+    return passwordHash_;
+}
+void MagmaSubscribers::setPasswordHash(const std::string &pPasswordHash) noexcept
+{
+    passwordHash_ = std::make_shared<std::string>(pPasswordHash);
+    dirtyFlag_[23] = true;
+}
+void MagmaSubscribers::setPasswordHash(std::string &&pPasswordHash) noexcept
+{
+    passwordHash_ = std::make_shared<std::string>(std::move(pPasswordHash));
+    dirtyFlag_[23] = true;
+}
+void MagmaSubscribers::setPasswordHashToNull() noexcept
+{
+    passwordHash_.reset();
+    dirtyFlag_[23] = true;
+}
+
+const ::trantor::Date &MagmaSubscribers::getValueOfPasswordSetAt() const noexcept
+{
+    static const ::trantor::Date defaultValue = ::trantor::Date();
+    if(passwordSetAt_)
+        return *passwordSetAt_;
+    return defaultValue;
+}
+const std::shared_ptr<::trantor::Date> &MagmaSubscribers::getPasswordSetAt() const noexcept
+{
+    return passwordSetAt_;
+}
+void MagmaSubscribers::setPasswordSetAt(const ::trantor::Date &pPasswordSetAt) noexcept
+{
+    passwordSetAt_ = std::make_shared<::trantor::Date>(pPasswordSetAt);
+    dirtyFlag_[24] = true;
+}
+void MagmaSubscribers::setPasswordSetAtToNull() noexcept
+{
+    passwordSetAt_.reset();
+    dirtyFlag_[24] = true;
+}
+
+const short &MagmaSubscribers::getValueOfFailedLogins() const noexcept
+{
+    static const short defaultValue = short();
+    if(failedLogins_)
+        return *failedLogins_;
+    return defaultValue;
+}
+const std::shared_ptr<short> &MagmaSubscribers::getFailedLogins() const noexcept
+{
+    return failedLogins_;
+}
+void MagmaSubscribers::setFailedLogins(const short &pFailedLogins) noexcept
+{
+    failedLogins_ = std::make_shared<short>(pFailedLogins);
+    dirtyFlag_[25] = true;
+}
+
+const ::trantor::Date &MagmaSubscribers::getValueOfLockedUntil() const noexcept
+{
+    static const ::trantor::Date defaultValue = ::trantor::Date();
+    if(lockedUntil_)
+        return *lockedUntil_;
+    return defaultValue;
+}
+const std::shared_ptr<::trantor::Date> &MagmaSubscribers::getLockedUntil() const noexcept
+{
+    return lockedUntil_;
+}
+void MagmaSubscribers::setLockedUntil(const ::trantor::Date &pLockedUntil) noexcept
+{
+    lockedUntil_ = std::make_shared<::trantor::Date>(pLockedUntil);
+    dirtyFlag_[26] = true;
+}
+void MagmaSubscribers::setLockedUntilToNull() noexcept
+{
+    lockedUntil_.reset();
+    dirtyFlag_[26] = true;
+}
+
+const std::string &MagmaSubscribers::getValueOfOtpHash() const noexcept
+{
+    static const std::string defaultValue = std::string();
+    if(otpHash_)
+        return *otpHash_;
+    return defaultValue;
+}
+const std::shared_ptr<std::string> &MagmaSubscribers::getOtpHash() const noexcept
+{
+    return otpHash_;
+}
+void MagmaSubscribers::setOtpHash(const std::string &pOtpHash) noexcept
+{
+    otpHash_ = std::make_shared<std::string>(pOtpHash);
+    dirtyFlag_[27] = true;
+}
+void MagmaSubscribers::setOtpHash(std::string &&pOtpHash) noexcept
+{
+    otpHash_ = std::make_shared<std::string>(std::move(pOtpHash));
+    dirtyFlag_[27] = true;
+}
+void MagmaSubscribers::setOtpHashToNull() noexcept
+{
+    otpHash_.reset();
+    dirtyFlag_[27] = true;
+}
+
+const ::trantor::Date &MagmaSubscribers::getValueOfOtpExpiresAt() const noexcept
+{
+    static const ::trantor::Date defaultValue = ::trantor::Date();
+    if(otpExpiresAt_)
+        return *otpExpiresAt_;
+    return defaultValue;
+}
+const std::shared_ptr<::trantor::Date> &MagmaSubscribers::getOtpExpiresAt() const noexcept
+{
+    return otpExpiresAt_;
+}
+void MagmaSubscribers::setOtpExpiresAt(const ::trantor::Date &pOtpExpiresAt) noexcept
+{
+    otpExpiresAt_ = std::make_shared<::trantor::Date>(pOtpExpiresAt);
+    dirtyFlag_[28] = true;
+}
+void MagmaSubscribers::setOtpExpiresAtToNull() noexcept
+{
+    otpExpiresAt_.reset();
+    dirtyFlag_[28] = true;
+}
+
+const short &MagmaSubscribers::getValueOfOtpAttempts() const noexcept
+{
+    static const short defaultValue = short();
+    if(otpAttempts_)
+        return *otpAttempts_;
+    return defaultValue;
+}
+const std::shared_ptr<short> &MagmaSubscribers::getOtpAttempts() const noexcept
+{
+    return otpAttempts_;
+}
+void MagmaSubscribers::setOtpAttempts(const short &pOtpAttempts) noexcept
+{
+    otpAttempts_ = std::make_shared<short>(pOtpAttempts);
+    dirtyFlag_[29] = true;
+}
+
 void MagmaSubscribers::updateId(const uint64_t id)
 {
 }
@@ -2469,7 +3331,14 @@ const std::vector<std::string> &MagmaSubscribers::insertColumns() noexcept
         "first_seen_at",
         "last_seen_at",
         "created_at",
-        "updated_at"
+        "updated_at",
+        "password_hash",
+        "password_set_at",
+        "failed_logins",
+        "locked_until",
+        "otp_hash",
+        "otp_expires_at",
+        "otp_attempts"
 
     };
     return inCols;
@@ -2754,6 +3623,90 @@ void MagmaSubscribers::outputArgs(drogon::orm::internal::SqlBinder &binder) cons
         }
     }
 
+    if(dirtyFlag_[23])
+    {
+        if(getPasswordHash())
+        {
+            binder << getValueOfPasswordHash();
+        }
+        else
+        {
+            binder << nullptr;
+        }
+    }
+
+    if(dirtyFlag_[24])
+    {
+        if(getPasswordSetAt())
+        {
+            binder << getValueOfPasswordSetAt();
+        }
+        else
+        {
+            binder << nullptr;
+        }
+    }
+
+    if(dirtyFlag_[25])
+    {
+        if(getFailedLogins())
+        {
+            binder << getValueOfFailedLogins();
+        }
+        else
+        {
+            binder << nullptr;
+        }
+    }
+
+    if(dirtyFlag_[26])
+    {
+        if(getLockedUntil())
+        {
+            binder << getValueOfLockedUntil();
+        }
+        else
+        {
+            binder << nullptr;
+        }
+    }
+
+    if(dirtyFlag_[27])
+    {
+        if(getOtpHash())
+        {
+            binder << getValueOfOtpHash();
+        }
+        else
+        {
+            binder << nullptr;
+        }
+    }
+
+    if(dirtyFlag_[28])
+    {
+        if(getOtpExpiresAt())
+        {
+            binder << getValueOfOtpExpiresAt();
+        }
+        else
+        {
+            binder << nullptr;
+        }
+    }
+
+    if(dirtyFlag_[29])
+    {
+        if(getOtpAttempts())
+        {
+            binder << getValueOfOtpAttempts();
+        }
+        else
+        {
+            binder << nullptr;
+        }
+    }
+
 }
 
 const std::vector<std::string> MagmaSubscribers::updateColumns() const
@@ -2873,6 +3826,41 @@ const std::vector<std::string> MagmaSubscribers::updateColumns() const
     if(dirtyFlag_[22])
     {
         ret.push_back(getColumnName(22));
+    }
+
+    if(dirtyFlag_[23])
+    {
+        ret.push_back(getColumnName(23));
+    }
+
+    if(dirtyFlag_[24])
+    {
+        ret.push_back(getColumnName(24));
+    }
+
+    if(dirtyFlag_[25])
+    {
+        ret.push_back(getColumnName(25));
+    }
+
+    if(dirtyFlag_[26])
+    {
+        ret.push_back(getColumnName(26));
+    }
+
+    if(dirtyFlag_[27])
+    {
+        ret.push_back(getColumnName(27));
+    }
+
+    if(dirtyFlag_[28])
+    {
+        ret.push_back(getColumnName(28));
+    }
+
+    if(dirtyFlag_[29])
+    {
+        ret.push_back(getColumnName(29));
     }
 
     return ret;
@@ -3157,6 +4145,90 @@ void MagmaSubscribers::updateArgs(drogon::orm::internal::SqlBinder &binder) cons
         }
     }
 
+    if(dirtyFlag_[23])
+    {
+        if(getPasswordHash())
+        {
+            binder << getValueOfPasswordHash();
+        }
+        else
+        {
+            binder << nullptr;
+        }
+    }
+
+    if(dirtyFlag_[24])
+    {
+        if(getPasswordSetAt())
+        {
+            binder << getValueOfPasswordSetAt();
+        }
+        else
+        {
+            binder << nullptr;
+        }
+    }
+
+    if(dirtyFlag_[25])
+    {
+        if(getFailedLogins())
+        {
+            binder << getValueOfFailedLogins();
+        }
+        else
+        {
+            binder << nullptr;
+        }
+    }
+
+    if(dirtyFlag_[26])
+    {
+        if(getLockedUntil())
+        {
+            binder << getValueOfLockedUntil();
+        }
+        else
+        {
+            binder << nullptr;
+        }
+    }
+
+    if(dirtyFlag_[27])
+    {
+        if(getOtpHash())
+        {
+            binder << getValueOfOtpHash();
+        }
+        else
+        {
+            binder << nullptr;
+        }
+    }
+
+    if(dirtyFlag_[28])
+    {
+        if(getOtpExpiresAt())
+        {
+            binder << getValueOfOtpExpiresAt();
+        }
+        else
+        {
+            binder << nullptr;
+        }
+    }
+
+    if(dirtyFlag_[29])
+    {
+        if(getOtpAttempts())
+        {
+            binder << getValueOfOtpAttempts();
+        }
+        else
+        {
+            binder << nullptr;
+        }
+    }
+
 }
 Json::Value MagmaSubscribers::toJson() const
 {
@@ -3415,6 +4487,83 @@ Json::Value MagmaSubscribers::toJson() const
         ret["updated_at"]=Json::Value();
     }
 
+    if(getPasswordHash())
+    {
+
+        ret["password_hash"]=getValueOfPasswordHash();
+
+    }
+    else
+    {
+        ret["password_hash"]=Json::Value();
+    }
+
+    if(getPasswordSetAt())
+    {
+
+        ret["password_set_at"]=getPasswordSetAt()->toDbStringLocal();
+
+    }
+    else
+    {
+        ret["password_set_at"]=Json::Value();
+    }
+
+    if(getFailedLogins())
+    {
+
+        ret["failed_logins"]=getValueOfFailedLogins();
+
+    }
+    else
+    {
+        ret["failed_logins"]=Json::Value();
+    }
+
+    if(getLockedUntil())
+    {
+
+        ret["locked_until"]=getLockedUntil()->toDbStringLocal();
+
+    }
+    else
+    {
+        ret["locked_until"]=Json::Value();
+    }
+
+    if(getOtpHash())
+    {
+
+        ret["otp_hash"]=getValueOfOtpHash();
+
+    }
+    else
+    {
+        ret["otp_hash"]=Json::Value();
+    }
+
+    if(getOtpExpiresAt())
+    {
+
+        ret["otp_expires_at"]=getOtpExpiresAt()->toDbStringLocal();
+
+    }
+    else
+    {
+        ret["otp_expires_at"]=Json::Value();
+    }
+
+    if(getOtpAttempts())
+    {
+
+        ret["otp_attempts"]=getValueOfOtpAttempts();
+
+    }
+    else
+    {
+        ret["otp_attempts"]=Json::Value();
+    }
+
     return ret;
 }
 
@@ -3427,7 +4576,7 @@ Json::Value MagmaSubscribers::toMasqueradedJson(
     const std::vector<std::string> &pMasqueradingVector) const
 {
     Json::Value ret;
-    if(pMasqueradingVector.size() == 23)
+    if(pMasqueradingVector.size() == 30)
     {
 
         if(!pMasqueradingVector[0].empty())
@@ -3752,6 +4901,104 @@ Json::Value MagmaSubscribers::toMasqueradedJson(
             }
         }
 
+        if(!pMasqueradingVector[23].empty())
+        {
+            if(getPasswordHash())
+            {
+
+                ret[pMasqueradingVector[23]]=getValueOfPasswordHash();
+
+            }
+            else
+            {
+                ret[pMasqueradingVector[23]]=Json::Value();
+            }
+        }
+
+        if(!pMasqueradingVector[24].empty())
+        {
+            if(getPasswordSetAt())
+            {
+
+                ret[pMasqueradingVector[24]]=getPasswordSetAt()->toDbStringLocal();
+
+            }
+            else
+            {
+                ret[pMasqueradingVector[24]]=Json::Value();
+            }
+        }
+
+        if(!pMasqueradingVector[25].empty())
+        {
+            if(getFailedLogins())
+            {
+
+                ret[pMasqueradingVector[25]]=getValueOfFailedLogins();
+
+            }
+            else
+            {
+                ret[pMasqueradingVector[25]]=Json::Value();
+            }
+        }
+
+        if(!pMasqueradingVector[26].empty())
+        {
+            if(getLockedUntil())
+            {
+
+                ret[pMasqueradingVector[26]]=getLockedUntil()->toDbStringLocal();
+
+            }
+            else
+            {
+                ret[pMasqueradingVector[26]]=Json::Value();
+            }
+        }
+
+        if(!pMasqueradingVector[27].empty())
+        {
+            if(getOtpHash())
+            {
+
+                ret[pMasqueradingVector[27]]=getValueOfOtpHash();
+
+            }
+            else
+            {
+                ret[pMasqueradingVector[27]]=Json::Value();
+            }
+        }
+
+        if(!pMasqueradingVector[28].empty())
+        {
+            if(getOtpExpiresAt())
+            {
+
+                ret[pMasqueradingVector[28]]=getOtpExpiresAt()->toDbStringLocal();
+
+            }
+            else
+            {
+                ret[pMasqueradingVector[28]]=Json::Value();
+            }
+        }
+
+        if(!pMasqueradingVector[29].empty())
+        {
+            if(getOtpAttempts())
+            {
+
+                ret[pMasqueradingVector[29]]=getValueOfOtpAttempts();
+
+            }
+            else
+            {
+                ret[pMasqueradingVector[29]]=Json::Value();
+            }
+        }
+
         return ret;
     }
     LOG_ERROR << "Masquerade failed";
@@ -4009,6 +5256,83 @@ Json::Value MagmaSubscribers::toMasqueradedJson(
         ret["updated_at"]=Json::Value();
     }
 
+    if(getPasswordHash())
+    {
+
+        ret["password_hash"]=getValueOfPasswordHash();
+
+    }
+    else
+    {
+        ret["password_hash"]=Json::Value();
+    }
+
+    if(getPasswordSetAt())
+    {
+
+        ret["password_set_at"]=getPasswordSetAt()->toDbStringLocal();
+
+    }
+    else
+    {
+        ret["password_set_at"]=Json::Value();
+    }
+
+    if(getFailedLogins())
+    {
+
+        ret["failed_logins"]=getValueOfFailedLogins();
+
+    }
+    else
+    {
+        ret["failed_logins"]=Json::Value();
+    }
+
+    if(getLockedUntil())
+    {
+
+        ret["locked_until"]=getLockedUntil()->toDbStringLocal();
+
+    }
+    else
+    {
+        ret["locked_until"]=Json::Value();
+    }
+
+    if(getOtpHash())
+    {
+
+        ret["otp_hash"]=getValueOfOtpHash();
+
+    }
+    else
+    {
+        ret["otp_hash"]=Json::Value();
+    }
+
+    if(getOtpExpiresAt())
+    {
+
+        ret["otp_expires_at"]=getOtpExpiresAt()->toDbStringLocal();
+
+    }
+    else
+    {
+        ret["otp_expires_at"]=Json::Value();
+    }
+
+    if(getOtpAttempts())
+    {
+
+        ret["otp_attempts"]=getValueOfOtpAttempts();
+
+    }
+    else
+    {
+        ret["otp_attempts"]=Json::Value();
+    }
+
     return ret;
 }
 
@@ -4165,13 +5489,55 @@ bool MagmaSubscribers::validateJsonForCreation(const Json::Value &pJson, std::st
             return false;
     }
 
+    if(pJson.isMember("password_hash"))
+    {
+        if(!validJsonOfField(23, "password_hash", pJson["password_hash"], err, true))
+            return false;
+    }
+
+    if(pJson.isMember("password_set_at"))
+    {
+        if(!validJsonOfField(24, "password_set_at", pJson["password_set_at"], err, true))
+            return false;
+    }
+
+    if(pJson.isMember("failed_logins"))
+    {
+        if(!validJsonOfField(25, "failed_logins", pJson["failed_logins"], err, true))
+            return false;
+    }
+
+    if(pJson.isMember("locked_until"))
+    {
+        if(!validJsonOfField(26, "locked_until", pJson["locked_until"], err, true))
+            return false;
+    }
+
+    if(pJson.isMember("otp_hash"))
+    {
+        if(!validJsonOfField(27, "otp_hash", pJson["otp_hash"], err, true))
+            return false;
+    }
+
+    if(pJson.isMember("otp_expires_at"))
+    {
+        if(!validJsonOfField(28, "otp_expires_at", pJson["otp_expires_at"], err, true))
+            return false;
+    }
+
+    if(pJson.isMember("otp_attempts"))
+    {
+        if(!validJsonOfField(29, "otp_attempts", pJson["otp_attempts"], err, true))
+            return false;
+    }
+
     return true;
 }
 bool MagmaSubscribers::validateMasqueradedJsonForCreation(const Json::Value &pJson,
                                                           const std::vector<std::string> &pMasqueradingVector,
                                                           std::string &err)
 {
-    if(pMasqueradingVector.size() != 23)
+    if(pMasqueradingVector.size() != 30)
     {
         err = "Bad masquerading vector";
         return false;
@@ -4420,6 +5786,76 @@ bool MagmaSubscribers::validateMasqueradedJsonForCreation(const Json::Value &pJs
 
       }
 
+      if(!pMasqueradingVector[23].empty())
+      {
+          if(pJson.isMember(pMasqueradingVector[23]))
+          {
+              if(!validJsonOfField(23, pMasqueradingVector[23], pJson[pMasqueradingVector[23]], err, true))
+                  return false;
+          }
+
+      }
+
+      if(!pMasqueradingVector[24].empty())
+      {
+          if(pJson.isMember(pMasqueradingVector[24]))
+          {
+              if(!validJsonOfField(24, pMasqueradingVector[24], pJson[pMasqueradingVector[24]], err, true))
+                  return false;
+          }
+
+      }
+
+      if(!pMasqueradingVector[25].empty())
+      {
+          if(pJson.isMember(pMasqueradingVector[25]))
+          {
+              if(!validJsonOfField(25, pMasqueradingVector[25], pJson[pMasqueradingVector[25]], err, true))
+                  return false;
+          }
+
+      }
+
+      if(!pMasqueradingVector[26].empty())
+      {
+          if(pJson.isMember(pMasqueradingVector[26]))
+          {
+              if(!validJsonOfField(26, pMasqueradingVector[26], pJson[pMasqueradingVector[26]], err, true))
+                  return false;
+          }
+
+      }
+
+      if(!pMasqueradingVector[27].empty())
+      {
+          if(pJson.isMember(pMasqueradingVector[27]))
+          {
+              if(!validJsonOfField(27, pMasqueradingVector[27], pJson[pMasqueradingVector[27]], err, true))
+                  return false;
+          }
+
+      }
+
+      if(!pMasqueradingVector[28].empty())
+      {
+          if(pJson.isMember(pMasqueradingVector[28]))
+          {
+              if(!validJsonOfField(28, pMasqueradingVector[28], pJson[pMasqueradingVector[28]], err, true))
+                  return false;
+          }
+
+      }
+
+      if(!pMasqueradingVector[29].empty())
+      {
+          if(pJson.isMember(pMasqueradingVector[29]))
+          {
+              if(!validJsonOfField(29, pMasqueradingVector[29], pJson[pMasqueradingVector[29]], err, true))
+                  return false;
+          }
+
+      }
+
     }
     catch(const Json::LogicError &e)
     {
@@ -4575,13 +6011,55 @@ bool MagmaSubscribers::validateJsonForUpdate(const Json::Value &pJson, std::stri
             return false;
     }
 
+    if(pJson.isMember("password_hash"))
+    {
+        if(!validJsonOfField(23, "password_hash", pJson["password_hash"], err, false))
+            return false;
+    }
+
+    if(pJson.isMember("password_set_at"))
+    {
+        if(!validJsonOfField(24, "password_set_at", pJson["password_set_at"], err, false))
+            return false;
+    }
+
+    if(pJson.isMember("failed_logins"))
+    {
+        if(!validJsonOfField(25, "failed_logins", pJson["failed_logins"], err, false))
+            return false;
+    }
+
+    if(pJson.isMember("locked_until"))
+    {
+        if(!validJsonOfField(26, "locked_until", pJson["locked_until"], err, false))
+            return false;
+    }
+
+    if(pJson.isMember("otp_hash"))
+    {
+        if(!validJsonOfField(27, "otp_hash", pJson["otp_hash"], err, false))
+            return false;
+    }
+
+    if(pJson.isMember("otp_expires_at"))
+    {
+        if(!validJsonOfField(28, "otp_expires_at", pJson["otp_expires_at"], err, false))
+            return false;
+    }
+
+    if(pJson.isMember("otp_attempts"))
+    {
+        if(!validJsonOfField(29, "otp_attempts", pJson["otp_attempts"], err, false))
+            return false;
+    }
+
     return true;
 }
 bool MagmaSubscribers::validateMasqueradedJsonForUpdate(const Json::Value &pJson,
                                                         const std::vector<std::string> &pMasqueradingVector,
                                                         std::string &err)
 {
-    if(pMasqueradingVector.size() != 23)
+    if(pMasqueradingVector.size() != 30)
     {
         err = "Bad masquerading vector";
         return false;
@@ -4729,6 +6207,48 @@ bool MagmaSubscribers::validateMasqueradedJsonForUpdate(const Json::Value &pJson
       if(!pMasqueradingVector[22].empty() && pJson.isMember(pMasqueradingVector[22]))
       {
           if(!validJsonOfField(22, pMasqueradingVector[22], pJson[pMasqueradingVector[22]], err, false))
+              return false;
+      }
+
+      if(!pMasqueradingVector[23].empty() && pJson.isMember(pMasqueradingVector[23]))
+      {
+          if(!validJsonOfField(23, pMasqueradingVector[23], pJson[pMasqueradingVector[23]], err, false))
+              return false;
+      }
+
+      if(!pMasqueradingVector[24].empty() && pJson.isMember(pMasqueradingVector[24]))
+      {
+          if(!validJsonOfField(24, pMasqueradingVector[24], pJson[pMasqueradingVector[24]], err, false))
+              return false;
+      }
+
+      if(!pMasqueradingVector[25].empty() && pJson.isMember(pMasqueradingVector[25]))
+      {
+          if(!validJsonOfField(25, pMasqueradingVector[25], pJson[pMasqueradingVector[25]], err, false))
+              return false;
+      }
+
+      if(!pMasqueradingVector[26].empty() && pJson.isMember(pMasqueradingVector[26]))
+      {
+          if(!validJsonOfField(26, pMasqueradingVector[26], pJson[pMasqueradingVector[26]], err, false))
+              return false;
+      }
+
+      if(!pMasqueradingVector[27].empty() && pJson.isMember(pMasqueradingVector[27]))
+      {
+          if(!validJsonOfField(27, pMasqueradingVector[27], pJson[pMasqueradingVector[27]], err, false))
+              return false;
+      }
+
+      if(!pMasqueradingVector[28].empty() && pJson.isMember(pMasqueradingVector[28]))
+      {
+          if(!validJsonOfField(28, pMasqueradingVector[28], pJson[pMasqueradingVector[28]], err, false))
+              return false;
+      }
+
+      if(!pMasqueradingVector[29].empty() && pJson.isMember(pMasqueradingVector[29]))
+      {
+          if(!validJsonOfField(29, pMasqueradingVector[29], pJson[pMasqueradingVector[29]], err, false))
               return false;
       }
 
@@ -5175,6 +6695,113 @@ bool MagmaSubscribers::validJsonOfField(size_t index,
             }
 
             if(!pJson.isString())
+            {
+                err="Type error in the "+fieldName+" field";
+                return false;
+            }
+
+            break;
+
+        case 23:
+
+            if(pJson.isNull())
+            {
+                return true;
+            }
+
+            if(!pJson.isString())
+            {
+                err="Type error in the "+fieldName+" field";
+                return false;
+            }
+
+            break;
+
+        case 24:
+
+            if(pJson.isNull())
+            {
+                return true;
+            }
+
+            if(!pJson.isString())
+            {
+                err="Type error in the "+fieldName+" field";
+                return false;
+            }
+
+            break;
+
+        case 25:
+
+            if(pJson.isNull())
+            {
+                err="The " + fieldName + " column cannot be null";
+                return false;
+            }
+
+            if(!pJson.isInt())
+            {
+                err="Type error in the "+fieldName+" field";
+                return false;
+            }
+
+            break;
+
+        case 26:
+
+            if(pJson.isNull())
+            {
+                return true;
+            }
+
+            if(!pJson.isString())
+            {
+                err="Type error in the "+fieldName+" field";
+                return false;
+            }
+
+            break;
+
+        case 27:
+
+            if(pJson.isNull())
+            {
+                return true;
+            }
+
+            if(!pJson.isString())
+            {
+                err="Type error in the "+fieldName+" field";
+                return false;
+            }
+
+            break;
+
+        case 28:
+
+            if(pJson.isNull())
+            {
+                return true;
+            }
+
+            if(!pJson.isString())
+            {
+                err="Type error in the "+fieldName+" field";
+                return false;
+            }
+
+            break;
+
+        case 29:
+
+            if(pJson.isNull())
+            {
+                err="The " + fieldName + " column cannot be null";
+                return false;
+            }
+
+            if(!pJson.isInt())
             {
                 err="Type error in the "+fieldName+" field";
                 return false;

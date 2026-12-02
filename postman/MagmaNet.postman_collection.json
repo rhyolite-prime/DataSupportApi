@@ -2,7 +2,7 @@
   "info": {
     "_postman_id": "876a46b1-816d-4e52-badc-72d4932ec9ac",
     "name": "MagmaNet API",
-    "description": "Community WiFi control plane for DataSupportApi.\n\n**Base URL** `{{baseUrl}}` (default `http://localhost:5702`).\n\n**Authentication**\n* `/admin/*` and `/internal/*` requests need the `ClientId` and `ClientSecret` headers created by the business API key service; they resolve to a `business_id`, which is the tenant scope for every query.\n* `/internal/jobs/*` requests instead send `X-Magma-Internal-Secret` (`MAGMA_INTERNAL_SECRET`).\n* `/portal/*` and `/webhooks/*` are public; webhooks are verified with the provider before anything is provisioned.\n\n**Sandbox** With `MAGMA_SANDBOX_PAYMENTS=true` checkout and payouts succeed without contacting Hubtel/Paystack, so the whole purchase flow can be exercised locally.\n\n**Setup** Run migrations 0001-0003, then `SELECT magma_provision_tenant(...)` to create a tenant with the seed plans and a default zone. Set `businessId`, `zoneId`, `zoneCode` and `planId` in the collection variables (the create requests capture IDs automatically).\n\n**Order of a purchase** checkout -> checkout status -> hotspot login, or vouchers/redeem.",
+    "description": "Community WiFi control plane for DataSupportApi.\n\n**Base URL** `{{baseUrl}}` (default `http://localhost:5702`).\n\n**Authentication**\n* `/admin/*` and `/internal/*` requests need the `ClientId` and `ClientSecret` headers created by the business API key service; they resolve to a `business_id`, which is the tenant scope for every query.\n* `/internal/jobs/*` requests instead send `X-Magma-Internal-Secret` (`MAGMA_INTERNAL_SECRET`).\n* `/portal/*` and `/webhooks/*` are public; webhooks are verified with the provider before anything is provisioned.\n* Exception: `POST /portal/checkout/auth` requires a subscriber Bearer JWT, issued by `POST /portal/auth/pin/login` or `POST /portal/auth/pin`. The HMAC token from the password flows is accepted only by `GET /portal/account`.\n\n**Sandbox** With `MAGMA_SANDBOX_PAYMENTS=true` checkout and payouts succeed without contacting Hubtel/Paystack, so the whole purchase flow can be exercised locally.\n\n**Setup** Run migrations 0001-0006, then `SELECT magma_provision_tenant(...)` to create a tenant with the seed plans and a default zone. Set `businessId`, `zoneId`, `zoneCode` and `planId` in the collection variables (the create requests capture IDs automatically).\n\n**Order of a purchase** checkout/guest (or checkout/auth when signed in) -> checkout status -> hotspot login, or vouchers/redeem.\n",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "item": [
@@ -134,7 +134,7 @@
           }
         },
         {
-          "name": "Create checkout (buy a plan)",
+          "name": "Create checkout - guest (pay with phone)",
           "request": {
             "method": "POST",
             "header": [
@@ -150,7 +150,7 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/api/v1/magma/portal/checkout",
+              "raw": "{{baseUrl}}/api/v1/magma/portal/checkout/guest",
               "host": [
                 "{{baseUrl}}"
               ],
@@ -159,19 +159,20 @@
                 "v1",
                 "magma",
                 "portal",
-                "checkout"
+                "checkout",
+                "guest"
               ]
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"zoneCode\": \"KANESHIE\",\n  \"planCode\": \"DAY-1\",\n  \"mac\": \"{{mac}}\",\n  \"ip\": \"10.10.0.42\",\n  \"msisdn\": \"0244123456\",\n  \"paymentMethod\": \"MOMO_MTN\",\n  \"email\": \"customer@example.com\",\n  \"customerName\": \"Ama Mensah\"\n}",
+              "raw": "{\n  \"zoneId\": \"{{zoneId}}\",\n  \"planId\": \"{{planId}}\",\n  \"mac\": \"{{mac}}\",\n  \"ip\": \"10.10.0.42\",\n  \"msisdn\": \"0244123456\",\n  \"paymentMethod\": \"MOMO_MTN\",\n  \"email\": \"customer@example.com\",\n  \"customerName\": \"Ama Mensah\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
                 }
               }
             },
-            "description": "Starts a purchase. In sandbox mode (`MAGMA_SANDBOX_PAYMENTS=true`, the default) the intent is provisioned immediately and the response contains `intentId` plus a `status` of PROVISIONED. In production this triggers the MoMo prompt or the Paystack redirect and returns AWAITING_PAYMENT.\n\n`mac`/`ip` come from the hotspot (`$(mac)` / `$(ip)` in the login page); they bind the plan to this device."
+            "description": "Starts a purchase for a visitor with no account credentials. `msisdn` is required — the API normalises it and finds-or-creates the subscriber for that number; the customer completes their profile (full name, email) later. `zoneId` and `planId` come from the bootstrap/plans payloads; the backend resolves the matching zoneCode and planCode. In sandbox mode the intent is provisioned immediately and the response carries `intentId` plus `status: PROVISIONED`.\n\n`mac`/`ip` come from the hotspot (`$(mac)` / `$(ip)` in the login page); they bind the plan to this device."
           },
           "event": [
             {
@@ -184,7 +185,71 @@
                   "});",
                   "const payload = pm.response.json();",
                   "const data = payload.result || {};",
-                  "const id = data['intentId'] || data.id;",
+                  "const id = data['intentId'];",
+                  "if (id) { pm.collectionVariables.set('intentId', id); console.log('intentId =', id); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create checkout - signed-in subscriber",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{subscriberToken}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/magma/portal/checkout/auth",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "magma",
+                "portal",
+                "checkout",
+                "auth"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"zoneId\": \"{{zoneId}}\",\n  \"planId\": \"{{planId}}\",\n  \"mac\": \"{{mac}}\",\n  \"ip\": \"10.10.0.42\",\n  \"paymentMethod\": \"MOMO_MTN\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Starts a purchase for a signed-in subscriber. The subscriber id, name, email and msisdn are resolved server-side from the Bearer JWT issued at sign-in (and the subscriber row) — any identity-shaped fields in the body are ignored. Send only device and payment details: `zoneId`, `planId`, `mac`, `ip`, `paymentMethod` (`MOMO_MTN` | `MOMO_TELECEL` | `MOMO_AIRTELTIGO` | `CARD`). Requires `Authorization: Bearer {{subscriberToken}}` from the PIN login."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('successful response', function () {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([200, 201, 202, 204]);",
+                  "});",
+                  "const payload = pm.response.json();",
+                  "const data = payload.result || {};",
+                  "const id = data['intentId'];",
                   "if (id) { pm.collectionVariables.set('intentId', id); console.log('intentId =', id); }"
                 ]
               }
@@ -424,7 +489,7 @@
           ]
         },
         {
-          "name": "Agent PIN reset — request OTP",
+          "name": "Agent PIN reset - request OTP",
           "request": {
             "method": "POST",
             "header": [
@@ -476,7 +541,7 @@
           }
         },
         {
-          "name": "Agent PIN reset — confirm",
+          "name": "Agent PIN reset - confirm",
           "request": {
             "method": "POST",
             "header": [
@@ -531,6 +596,185 @@
     {
       "name": "Portal - subscriber accounts",
       "item": [
+        {
+          "name": "Request PIN code (SMS OTP)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/magma/portal/auth/pin/request?business={{businessId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "magma",
+                "portal",
+                "auth",
+                "pin",
+                "request"
+              ],
+              "query": [
+                {
+                  "key": "business",
+                  "value": "{{businessId}}",
+                  "description": "Tenant UUID"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"msisdn\": \"0244123456\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Sends a 6-digit code over SMS so the subscriber can set or reset their PIN. Same codes, limits and 5-minute TTL as the password flow. The response is identical whether or not the number has an account (no enumeration)."
+          }
+        },
+        {
+          "name": "Set / reset PIN (OTP)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/magma/portal/auth/pin?business={{businessId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "magma",
+                "portal",
+                "auth",
+                "pin"
+              ],
+              "query": [
+                {
+                  "key": "business",
+                  "value": "{{businessId}}",
+                  "description": "Tenant UUID"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"msisdn\": \"0244123456\",\n  \"otp\": \"123456\",\n  \"pin\": \"1234\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Verifies the code and stores a bcrypt hash of the 4-8 digit PIN. The PIN is never projected into RADIUS — it guards only the portal account surface. Returns a subscriber JWT (JwtBearer config), same claims as the PIN login."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "if (body.success && body.result && body.result.token) {",
+                  "    pm.collectionVariables.set('subscriberToken', body.result.token);",
+                  "    if (body.result.subscriberId) { pm.collectionVariables.set('subscriberId', body.result.subscriberId); }",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Subscriber login (MSISDN + PIN)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/magma/portal/auth/pin/login?business={{businessId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "magma",
+                "portal",
+                "auth",
+                "pin",
+                "login"
+              ],
+              "query": [
+                {
+                  "key": "business",
+                  "value": "{{businessId}}",
+                  "description": "Tenant UUID"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"0244123456\",\n  \"pin\": \"1234\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Signs a subscriber in with their phone number (the account username) and PIN. Returns an HS256 JWT (JwtBearer config) carrying subscriberId, msisdn, fullName, email and businessId claims, plus the bundle-in-force summary. The JWT unlocks `POST /portal/checkout/auth` (via MagmaSubscriberJwtAuthFilter) and `GET /portal/account`. PIN login does not log the device onto the hotspot — use the password login for that."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "if (body.success && body.result && body.result.token) {",
+                  "    pm.collectionVariables.set('subscriberToken', body.result.token);",
+                  "    if (body.result.subscriberId) { pm.collectionVariables.set('subscriberId', body.result.subscriberId); }",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
         {
           "name": "Request password code (SMS OTP)",
           "request": {
@@ -674,7 +918,7 @@
                 }
               }
             },
-            "description": "Signs a subscriber in with their phone number and the password they chose. When mac + ip are supplied the gateway also logs the device in (needs login-by=http-pap). Saves `subscriberToken` from the response."
+            "description": "Signs a subscriber in with their phone number and password. Issues the legacy HMAC token (accepted by `GET /portal/account` only — it is NOT a JWT and will not unlock `POST /portal/checkout/auth`). For checkout/auth use the PIN login above. When mac + ip are supplied the gateway also logs the device in (needs login-by=http-pap)."
           },
           "event": [
             {
@@ -721,7 +965,7 @@
                 "account"
               ]
             },
-            "description": "Bearer token from login. Shows the bundle in force, the shared volume pool (-1 while unlimited runs), expiry, every stacked bundle and the last 20 debits."
+            "description": "Bearer token from either sign-in (PIN JWT or the legacy password-login HMAC token). Shows the bundle in force, the shared volume pool (-1 while unlimited runs), expiry, every stacked bundle and the last 20 debits."
           }
         },
         {
@@ -5454,7 +5698,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"fullName\": \"Yaw Owusu\",\n  \"msisdn\": \"0244777888\",\n  \"email\": \"yaw@example.com\",\n  \"pin\": \"2468\",\n  \"role\": \"FIELD\",\n  \"zoneIds\": \"[\\\"{{zoneId}}\\\"]\"\n}",
+              "raw": "{\n  \"fullName\": \"Yaw Owusu\",\n  \"msisdn\": \"0244777888\",\n  \"email\": \"yaw@example.com\",\n  \"pin\": \"1234\",\n  \"role\": \"FIELD\",\n  \"zoneIds\": \"[\\\"{{zoneId}}\\\"]\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -5523,7 +5767,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"msisdn\": \"0244777888\",\n  \"pin\": \"2468\"\n}",
+              "raw": "{\n  \"msisdn\": \"0244777888\",\n  \"pin\": \"1234\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -6184,7 +6428,7 @@
     {
       "key": "subscriberToken",
       "value": "",
-      "description": "Filled by 'Account login (MSISDN + password)'"
+      "description": "Filled by 'Subscriber login (MSISDN + PIN)' (JWT) or 'Account login (MSISDN + password)' (legacy HMAC)"
     }
   ]
 }

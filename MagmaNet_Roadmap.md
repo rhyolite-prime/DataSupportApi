@@ -18,12 +18,12 @@ This document is the plan of record from "code exists" to "400 paying subscriber
 
 | Area | State | Evidence |
 | --- | --- | --- |
-| Control-plane API | Complete: 115 endpoints across admin, portal, webhook and internal controllers | `postman/MagmaNet.postman_collection.json` |
+| Control-plane API | Complete: admin, portal, webhook and internal controllers (159 `ADD_METHOD_TO` routes) | `postman/MagmaNet.postman_collection.json` |
 | Domain services | 12 services + facade (`MagmaNetService`) | `services/magma_net/` |
-| Database | 23 Magma tables + FreeRADIUS `radius` schema | `migrations/0001`–`0004` |
+| Database | 23 Magma tables + FreeRADIUS `radius` schema | `migrations/0001`–`0006` |
 | AAA integration | RADIUS projection, accounting sync, expiry/depletion enforcement, CoA disconnect + rate change | `MagmaRadiusService.cc` |
 | Payments | Hubtel/Paystack adapters, verification-first callbacks, sandbox mode | `MagmaPayService.cc`, `MagmaBillingService.cc` |
-| Subscriber accounts | MSISDN + self-chosen password (SMS OTP), stacked bundles consumed FIFO, shared device pool, `magma_usage_debits` ledger | `MagmaAccountService.cc`, `migrations/0005_subscriber_accounts.sql` |
+| Subscriber accounts | MSISDN + self-chosen password (SMS OTP) or 4–8 digit PIN (SMS OTP, HS256 JWT), stacked bundles consumed FIFO, shared device pool, `magma_usage_debits` ledger; guest checkout registers a WALK_IN subscriber from a phone number | `MagmaAccountService.cc`, `migrations/0005_subscriber_accounts.sql`, `migrations/0006_subscriber_pin.sql` |
 | Vouchers & agents | Batches, HMAC code hashes, redemption, agent ledger/settlement | `MagmaVoucherService.cc`, `MagmaAgentService.cc` |
 | Captive portal | Dependency-free SPA | `portal/index.html` |
 | Demo dataset | 25-table seeded fixture, verified idempotent against PostgreSQL 16 | `seeds/magma_demo_data.sql` |
@@ -178,7 +178,7 @@ Estimates are developer-days, assuming one full-time developer plus review.
 
 | Journey | Steps under test | Must pass |
 | --- | --- | --- |
-| MoMo purchase → online | `POST /portal/checkout` → webhook → `completeCheckout` → `projectSubscription` → `POST /checkout/{id}/login` | Subscription ACTIVE, `radcheck` row, client online within 10 s |
+| MoMo purchase → online | `POST /portal/checkout/guest` (or `/checkout/auth` when signed in) → webhook → `completeCheckout` → `projectSubscription` → `POST /checkout/{id}/login` | Subscription ACTIVE, `radcheck` row, client online within 10 s |
 | Voucher redemption | `POST /portal/vouchers/redeem` with a seeded code | Voucher REDEEMED, subscription ACTIVE, agent ledger EARNING row |
 | Accounting sync | traffic → 60 s interim → `syncUsage` | `magma_sessions` rows, `used_mb` increases, `radacct.nasipaddress` = tunnel IP |
 | Expiry / depletion | time or volume exhausted → `enforceLimits` | Status EXPIRED/DEPLETED, `radcheck` deleted, CoA ACK, client disconnected |

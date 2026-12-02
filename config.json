@@ -326,6 +326,12 @@
     //custom_config: custom configuration for users. This object can be get by the app().getCustomConfig() method. 
     "custom_config": {
 
+        "JwtBearer": {
+            "JwtSecurityKey": "Rhyolite_ca91ca72-4864-4d55-9882-d9e365b81479",
+            "JwtIssuer": "Rhyolite",
+            "JwtAudience": "Rhyolite_Users",
+            "JwtExpirationTime": 3600
+        },
         "MailConfiguration": {
             "Host": "smtp.zoho.com",
             "Port": 465,

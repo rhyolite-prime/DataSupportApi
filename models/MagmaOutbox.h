@@ -48,6 +48,7 @@ class MagmaOutbox
     struct Cols
     {
         static const std::string _id;
+        static const std::string _business_id;
         static const std::string _event_type;
         static const std::string _aggregate_id;
         static const std::string _payload;
@@ -120,6 +121,16 @@ class MagmaOutbox
     const std::shared_ptr<int64_t> &getId() const noexcept;
     ///Set the value of the column id
     void setId(const int64_t &pId) noexcept;
+
+    /**  For column business_id  */
+    ///Get the value of the column business_id, returns the default value if the column is null
+    const std::string &getValueOfBusinessId() const noexcept;
+    ///Return a shared_ptr object pointing to the column const value, or an empty shared_ptr object if the column is null
+    const std::shared_ptr<std::string> &getBusinessId() const noexcept;
+    ///Set the value of the column business_id
+    void setBusinessId(const std::string &pBusinessId) noexcept;
+    void setBusinessId(std::string &&pBusinessId) noexcept;
+    void setBusinessIdToNull() noexcept;
 
     /**  For column event_type  */
     ///Get the value of the column event_type, returns the default value if the column is null
@@ -203,7 +214,7 @@ class MagmaOutbox
 
 
 
-    static size_t getColumnNumber() noexcept {  return 10;  }
+    static size_t getColumnNumber() noexcept {  return 11;  }
     static const std::string &getColumnName(size_t index) noexcept(false);
 
     Json::Value toJson() const;
@@ -227,6 +238,7 @@ class MagmaOutbox
     ///For mysql or sqlite3
     void updateId(const uint64_t id);
     std::shared_ptr<int64_t> id_;
+    std::shared_ptr<std::string> businessId_;
     std::shared_ptr<std::string> eventType_;
     std::shared_ptr<std::string> aggregateId_;
     std::shared_ptr<std::string> payload_;
@@ -248,7 +260,7 @@ class MagmaOutbox
         const bool notNull_;
     };
     static const std::vector<MetaData> metaData_;
-    bool dirtyFlag_[10]={ false };
+    bool dirtyFlag_[11]={ false };
   public:
     static const std::string &sqlForFindingByPrimaryKey()
     {
@@ -277,17 +289,23 @@ class MagmaOutbox
 
         if(dirtyFlag_[1])
         {
-            sql += "event_type,";
+            sql += "business_id,";
             ++parametersCount;
         }
 
         if(dirtyFlag_[2])
         {
-            sql += "aggregate_id,";
+            sql += "event_type,";
             ++parametersCount;
         }
 
         if(dirtyFlag_[3])
+        {
+            sql += "aggregate_id,";
+            ++parametersCount;
+        }
+
+        if(dirtyFlag_[4])
         {
             sql += "payload,";
             ++parametersCount;
@@ -295,26 +313,26 @@ class MagmaOutbox
         sql += "status,";
         ++parametersCount;
 
-        if(!dirtyFlag_[4])
+        if(!dirtyFlag_[5])
         {
             needSelection=true;
         }
         sql += "attempts,";
         ++parametersCount;
 
-        if(!dirtyFlag_[5])
+        if(!dirtyFlag_[6])
         {
             needSelection=true;
         }
         sql += "next_attempt_at,";
         ++parametersCount;
 
-        if(!dirtyFlag_[6])
+        if(!dirtyFlag_[7])
         {
             needSelection=true;
         }
 
-        if(dirtyFlag_[7])
+        if(dirtyFlag_[8])
         {
             sql += "last_error,";
             ++parametersCount;
@@ -322,12 +340,12 @@ class MagmaOutbox
         sql += "created_at,";
         ++parametersCount;
 
-        if(!dirtyFlag_[8])
+        if(!dirtyFlag_[9])
         {
             needSelection=true;
         }
 
-        if(dirtyFlag_[9])
+        if(dirtyFlag_[10])
         {
             sql += "processed_at,";
             ++parametersCount;
@@ -381,11 +399,6 @@ class MagmaOutbox
 
         }
 
-        else
-        {
-            sql +="default,";
-        }
-
         if(dirtyFlag_[5])
         {
 
@@ -420,7 +433,20 @@ class MagmaOutbox
 
         }
 
+        else
+        {
+            sql +="default,";
+        }
+
         if(dirtyFlag_[8])
+        {
+
+            n = snprintf(placeholderStr,sizeof(placeholderStr),"$%d,",placeholder++);
+            sql.append(placeholderStr, n);
+
+        }
+
+        if(dirtyFlag_[9])
         {
 
             n = snprintf(placeholderStr,sizeof(placeholderStr),"$%d,",placeholder++);
@@ -433,7 +459,7 @@ class MagmaOutbox
             sql +="default,";
         }
 
-        if(dirtyFlag_[9])
+        if(dirtyFlag_[10])
         {
 
             n = snprintf(placeholderStr,sizeof(placeholderStr),"$%d,",placeholder++);
