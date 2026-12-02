@@ -1,6 +1,6 @@
 # MagmaNet Postman collection
 
-`MagmaNet.postman_collection.json` covers all 114 MagmaNet routes (15 folders) with example
+`MagmaNet.postman_collection.json` covers the 126 documented request examples (the route table declares 159 `ADD_METHOD_TO` mappings across admin, portal, operations, webhooks and internal) with example
 bodies, query parameters and descriptions. `MagmaNet.local.postman_environment.json` holds the
 local defaults.
 
@@ -16,7 +16,7 @@ Postman → **Import** → drop both files → select the **MagmaNet - local** e
 | `clientId` / `clientSecret` | Business API key (bcrypt-hashed in `business_api_keys`) |
 | `internalSecret` | `MAGMA_INTERNAL_SECRET`, used by `/internal/jobs/*` |
 | `businessId` | Tenant UUID, for reference (the server derives it from the API key) |
-| `zoneCode` | Zone used by the public portal and webhooks |
+| `zoneCode` | Zone used by the portal bootstrap and webhooks |
 | `zoneId`, `planId`, `subscriberId`, `subscriptionId`, `transactionId`, `intentId`, `batchId`, `agentId`, `alertId`, `ticketId`, `workOrderId`, `deviceId`, `staffId` | Captured automatically by the create requests |
 | `mac`, `voucherCode`, `deviceToken` | Values you fill in when testing a hotspot client |
 
@@ -28,9 +28,17 @@ Postman → **Import** → drop both files → select the **MagmaNet - local** e
   secret into `business_api_keys`.
 * `/internal/jobs/*` instead send `X-Magma-Internal-Secret` and also accept `GET`, because some
   schedulers can only issue GET requests.
-* `/portal/*` and `/webhooks/*` are public (the exception is `POST /portal/checkout/auth`, which needs a
-  subscriber Bearer JWT). Webhooks re-verify with the provider before anything is
-  provisioned, so they are safe to leave unauthenticated.
+* `/portal/*` requests send `ClientId` + `ClientSecret` as well; the tenant (`business_id`) is
+  resolved from those credentials — there is no tenant parameter anywhere in the paths, and any
+  `?business=` / body `business` fields are ignored. The exception is that `POST /portal/checkout/auth`
+  and `GET /portal/account` additionally need a subscriber Bearer token (the PIN-issued JWT, or the
+  legacy HMAC token for account); the token's business must match the calling business. Public
+  captive-portal callers must present the credential pair of the business whose plans they serve —
+  deploy the page behind your own server-side injection or proxy so the pair is not exposed to
+  arbitrary hotspot clients.
+* `/webhooks/*` are called by the payment providers and cannot carry caller credentials. They are
+  verified by querying the provider before anything is provisioned, so the unauthenticated path is
+  safe.
 
 Every response has the shape `{ "success": bool, "message": string, "result": object|array,
 "error": object, "targetUrl": string }`.

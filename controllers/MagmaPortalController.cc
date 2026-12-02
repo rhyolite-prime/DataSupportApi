@@ -1,5 +1,16 @@
 //
-// MagmaNet — public captive-portal API.
+// MagmaNet — captive-portal API.
+//
+// Every endpoint here requires the business `ClientId`/`ClientSecret` headers
+// (see authenticateAdmin): the tenant is resolved from those credentials and
+// never from the request — `?business=` and body `business` fields are
+// ignored on purpose, so a caller cannot impersonate another tenant. The
+// portal page and every other caller must present the credential pair
+// issued for the business whose KPIs/plans they want to serve.
+//
+// `checkout/auth` and `account` additionally need a subscriber Bearer token
+// (HS256 JWT from the PIN flows, or the legacy HMAC token for GET /account);
+// that identity must belong to the business the credentials resolve to.
 //
 
 #include "MagmaPortalController.h"
@@ -24,15 +35,6 @@ namespace {
         return queryValue(req, "zone");
     }
 
-    /** Tenant for the account endpoints: `?business=<id>` or the body field. */
-    std::string businessOf(const HttpRequestPtr &req, const Json::Value *json = nullptr) {
-        std::string business = queryValue(req, "business");
-        if (business.empty() && json != nullptr) {
-            business = data_support::utils::jsonString(*json, "business");
-        }
-        return business;
-    }
-
     std::string bearerToken(const HttpRequestPtr &req) {
         const std::string header = req->getHeader("authorization");
         const std::string prefix = "bearer ";
@@ -45,12 +47,20 @@ namespace {
 }
 
 Task<HttpResponsePtr> MagmaPortalController::bootstrap(HttpRequestPtr req) {
-    auto result = co_await magmaService().getPortalBootstrap(zoneCodeOf(req), queryValue(req, "business"));
+    const auto auth = co_await authenticateAdmin(req);
+    if (!auth.ok) {
+        co_return auth.error;
+    }
+    auto result = co_await magmaService().getPortalBootstrap(zoneCodeOf(req), auth.businessId);
     co_return toResponse(result, result.success ? k200OK : k404NotFound);
 }
 
 Task<HttpResponsePtr> MagmaPortalController::plans(HttpRequestPtr req) {
-    auto bootstrap = co_await magmaService().getPortalBootstrap(zoneCodeOf(req), queryValue(req, "business"));
+    const auto auth = co_await authenticateAdmin(req);
+    if (!auth.ok) {
+        co_return auth.error;
+    }
+    auto bootstrap = co_await magmaService().getPortalBootstrap(zoneCodeOf(req), auth.businessId);
     if (!bootstrap.success) {
         co_return toResponse(bootstrap, k404NotFound);
     }
@@ -62,7 +72,11 @@ Task<HttpResponsePtr> MagmaPortalController::plans(HttpRequestPtr req) {
 }
 
 Task<HttpResponsePtr> MagmaPortalController::zoneStatus(HttpRequestPtr req) {
-    auto bootstrap = co_await magmaService().getPortalBootstrap(zoneCodeOf(req), queryValue(req, "business"));
+    const auto auth = co_await authenticateAdmin(req);
+    if (!auth.ok) {
+        co_return auth.error;
+    }
+    auto bootstrap = co_await magmaService().getPortalBootstrap(zoneCodeOf(req), auth.businessId);
     if (!bootstrap.success) {
         co_return toResponse(bootstrap, k404NotFound);
     }
@@ -74,19 +88,28 @@ Task<HttpResponsePtr> MagmaPortalController::zoneStatus(HttpRequestPtr req) {
 }
 
 Task<HttpResponsePtr> MagmaPortalController::checkoutGuest(HttpRequestPtr req) {
+    const auto auth = co_await authenticateAdmin(req);
+    if (!auth.ok) {
+        co_return auth.error;
+    }
     const auto json = req->getJsonObject();
     if (!json) {
         co_return jsonGuard();
     }
     auto dto = data_support::dto::magma_net::CheckoutIntentDto::fromJson(*json);
-    // The guest flow is unauthenticated: no identity may be injected via JSON.
-    // The subscriber is found-or-created from `msisdn` in the service.
+    // Identity may not be injected via JSON: the subscriber is found-or-created
+    // from `msisdn`, the tenant from the caller's credentials.
     dto.subscriberId.clear();
+    dto.businessId = auth.businessId;
     auto result = co_await magmaService().billing().createCheckoutIntent(dto);
     co_return toResponse(result, result.success ? k200OK : k400BadRequest);
 }
 
 Task<HttpResponsePtr> MagmaPortalController::checkoutAuth(HttpRequestPtr req) {
+    const auto auth = co_await authenticateAdmin(req);
+    if (!auth.ok) {
+        co_return auth.error;
+    }
     const auto json = req->getJsonObject();
     if (!json) {
         co_return jsonGuard();
@@ -95,11 +118,17 @@ Task<HttpResponsePtr> MagmaPortalController::checkoutAuth(HttpRequestPtr req) {
     // the claims on the request. Subscriber id, name, email and msisdn are
     // resolved server-side; anything identity-shaped in the body is ignored.
     const std::string subscriberId = req->attributes()->get<std::string>("subscriberId");
-    if (subscriberId.empty()) {
-        co_return toResponse(data_support::utils::errorResponse("Subscriber session required"),
-                             k401Unauthorized);
+    const std::string tokenBusiness = req->attributes()->get<std::string>("businessId");
+    if (subscriberId.empty() || tokenBusiness.empty() ||
+        tokenBusiness != auth.businessId) {
+        // The token was issued for a different tenant than the one the
+        // credentials resolve to (or carries no usable session at all).
+        co_return toResponse(data_support::utils::errorResponse(
+                                 "Subscriber session is not valid for this business"),
+                             k403Forbidden);
     }
     auto dto = data_support::dto::magma_net::CheckoutIntentDto::fromJson(*json);
+    dto.businessId = auth.businessId;
     dto.subscriberId = subscriberId;
     dto.msisdn = req->attributes()->get<std::string>("msisdn");
     dto.email = req->attributes()->get<std::string>("email");
@@ -109,76 +138,104 @@ Task<HttpResponsePtr> MagmaPortalController::checkoutAuth(HttpRequestPtr req) {
 }
 
 Task<HttpResponsePtr> MagmaPortalController::checkoutStatus(HttpRequestPtr req, std::string intentId) {
-    auto result = co_await magmaService().billing().getCheckoutStatus(intentId);
+    const auto auth = co_await authenticateAdmin(req);
+    if (!auth.ok) {
+        co_return auth.error;
+    }
+    auto result = co_await magmaService().billing().getCheckoutStatus(intentId, auth.businessId);
     co_return toResponse(result, result.success ? k200OK : k404NotFound);
 }
 
 Task<HttpResponsePtr> MagmaPortalController::login(HttpRequestPtr req, std::string intentId) {
-    auto result = co_await magmaService().billing().loginClient(intentId);
+    const auto auth = co_await authenticateAdmin(req);
+    if (!auth.ok) {
+        co_return auth.error;
+    }
+    auto result = co_await magmaService().billing().loginClient(intentId, auth.businessId);
     co_return toResponse(result, result.success ? k200OK : k409Conflict);
 }
 
 Task<HttpResponsePtr> MagmaPortalController::redeemVoucher(HttpRequestPtr req) {
+    const auto auth = co_await authenticateAdmin(req);
+    if (!auth.ok) {
+        co_return auth.error;
+    }
     const auto json = req->getJsonObject();
     if (!json) {
         co_return jsonGuard();
     }
     auto dto = data_support::dto::magma_net::VoucherRedeemDto::fromJson(*json);
+    dto.businessId = auth.businessId;
     auto result = co_await magmaService().vouchers().redeemVoucher(dto);
     co_return toResponse(result, result.success ? k200OK : k400BadRequest);
 }
 
 Task<HttpResponsePtr> MagmaPortalController::createTicket(HttpRequestPtr req) {
+    const auto auth = co_await authenticateAdmin(req);
+    if (!auth.ok) {
+        co_return auth.error;
+    }
     const auto json = req->getJsonObject();
     if (!json) {
         co_return jsonGuard();
     }
-    auto bootstrap = co_await magmaService().getPortalBootstrap(zoneCodeOf(req), "");
-    if (!bootstrap.success) {
-        co_return toResponse(bootstrap, k404NotFound);
-    }
     auto body = *json;
     body["category"] = body.get("category", "CONNECTIVITY").asString();
     body["authorType"] = "CUSTOMER";
-    auto result = co_await magmaService().ops().createTicket(
-        bootstrap.result["business"]["id"].asString(), body);
+    auto result = co_await magmaService().ops().createTicket(auth.businessId, body);
     co_return toResponse(result, result.success ? k201Created : k400BadRequest);
 }
 
 // ---------------------------------------------------------------- accounts ---
 Task<HttpResponsePtr> MagmaPortalController::accountPasswordRequest(HttpRequestPtr req) {
+    const auto auth = co_await authenticateAdmin(req);
+    if (!auth.ok) {
+        co_return auth.error;
+    }
     const auto json = req->getJsonObject();
     if (!json) {
         co_return jsonGuard();
     }
     auto result = co_await magmaService().accounts().requestPasswordOtp(
-        businessOf(req, json.get()), data_support::utils::jsonString(*json, "msisdn"));
+        auth.businessId, data_support::utils::jsonString(*json, "msisdn"));
     co_return toResponse(result, result.success ? k200OK : k400BadRequest);
 }
 
 Task<HttpResponsePtr> MagmaPortalController::accountPasswordSet(HttpRequestPtr req) {
+    const auto auth = co_await authenticateAdmin(req);
+    if (!auth.ok) {
+        co_return auth.error;
+    }
     const auto json = req->getJsonObject();
     if (!json) {
         co_return jsonGuard();
     }
     auto result = co_await magmaService().accounts().setPassword(
-        businessOf(req, json.get()), data_support::utils::jsonString(*json, "msisdn"),
+        auth.businessId, data_support::utils::jsonString(*json, "msisdn"),
         data_support::utils::jsonString(*json, "otp"),
         data_support::utils::jsonString(*json, "password"));
     co_return toResponse(result, result.success ? k200OK : k400BadRequest);
 }
 
 Task<HttpResponsePtr> MagmaPortalController::accountLogin(HttpRequestPtr req) {
+    const auto auth = co_await authenticateAdmin(req);
+    if (!auth.ok) {
+        co_return auth.error;
+    }
     const auto json = req->getJsonObject();
     if (!json) {
         co_return jsonGuard();
     }
-    auto result = co_await magmaService().accounts().login(businessOf(req, json.get()), *json);
+    auto result = co_await magmaService().accounts().login(auth.businessId, *json);
     co_return toResponse(result, result.success ? k200OK : k401Unauthorized);
 }
 
 // ---------------------------------------------------------------- PIN ------
 Task<HttpResponsePtr> MagmaPortalController::pinRequest(HttpRequestPtr req) {
+    const auto auth = co_await authenticateAdmin(req);
+    if (!auth.ok) {
+        co_return auth.error;
+    }
     const auto json = req->getJsonObject();
     if (!json) {
         co_return jsonGuard();
@@ -191,11 +248,15 @@ Task<HttpResponsePtr> MagmaPortalController::pinRequest(HttpRequestPtr req) {
     const auto identifier = data_support::utils::jsonString(
         *json, "msisdn", data_support::utils::jsonString(*json, "username"));
     auto result = co_await magmaService().accounts().requestPasswordOtp(
-        businessOf(req, json.get()), identifier);
+        auth.businessId, identifier);
     co_return toResponse(result, result.success ? k200OK : k400BadRequest);
 }
 
 Task<HttpResponsePtr> MagmaPortalController::pinSet(HttpRequestPtr req) {
+    const auto auth = co_await authenticateAdmin(req);
+    if (!auth.ok) {
+        co_return auth.error;
+    }
     const auto json = req->getJsonObject();
     if (!json) {
         co_return jsonGuard();
@@ -203,34 +264,44 @@ Task<HttpResponsePtr> MagmaPortalController::pinSet(HttpRequestPtr req) {
     const auto identifier = data_support::utils::jsonString(
         *json, "msisdn", data_support::utils::jsonString(*json, "username"));
     auto result = co_await magmaService().accounts().setPin(
-        businessOf(req, json.get()), identifier,
+        auth.businessId, identifier,
         data_support::utils::jsonString(*json, "otp"),
         data_support::utils::jsonString(*json, "pin"));
     co_return toResponse(result, result.success ? k200OK : k400BadRequest);
 }
 
 Task<HttpResponsePtr> MagmaPortalController::pinLogin(HttpRequestPtr req) {
+    const auto auth = co_await authenticateAdmin(req);
+    if (!auth.ok) {
+        co_return auth.error;
+    }
     const auto json = req->getJsonObject();
     if (!json) {
         co_return jsonGuard();
     }
-    auto result = co_await magmaService().accounts().loginWithPin(businessOf(req, json.get()), *json);
+    auto result = co_await magmaService().accounts().loginWithPin(auth.businessId, *json);
     co_return toResponse(result, result.success ? k200OK : k401Unauthorized);
 }
 
 Task<HttpResponsePtr> MagmaPortalController::account(HttpRequestPtr req) {
+    const auto auth = co_await authenticateAdmin(req);
+    if (!auth.ok) {
+        co_return auth.error;
+    }
     const std::string token = bearerToken(req);
     if (token.empty()) {
         co_return toResponse(data_support::utils::errorResponse("Bearer token required"),
                              k401Unauthorized);
     }
     // Subscriber JWT from the PIN sign-in (HS256, JwtBearer config) first,
-    // then the legacy HMAC token issued by the password flows.
+    // then the legacy HMAC token issued by the password flows. Either identity
+    // must belong to the business the credentials resolve to.
     const auto jwt = data_support::utils::JwtUtils::verifySubscriberToken(token);
     if (jwt.valid && jwt.role == "SUBSCRIBER") {
-        if (jwt.claims.businessId.empty()) {
-            co_return toResponse(data_support::utils::errorResponse("Invalid or expired token"),
-                                 k401Unauthorized);
+        if (jwt.claims.businessId.empty() || jwt.claims.businessId != auth.businessId) {
+            co_return toResponse(data_support::utils::errorResponse(
+                                     "Subscriber session is not valid for this business"),
+                                 k403Forbidden);
         }
         auto result = co_await magmaService().accounts().getAccount(jwt.claims.businessId,
                                                                     jwt.claims.subscriberId);
@@ -242,48 +313,51 @@ Task<HttpResponsePtr> MagmaPortalController::account(HttpRequestPtr req) {
         co_return toResponse(data_support::utils::errorResponse("Invalid or expired token"),
                              k401Unauthorized);
     }
+    if (payload.businessId != auth.businessId) {
+        co_return toResponse(data_support::utils::errorResponse(
+                                 "Subscriber session is not valid for this business"),
+                             k403Forbidden);
+    }
     auto result = co_await magmaService().accounts().getAccount(payload.businessId, payload.subjectId);
     co_return toResponse(result, result.success ? k200OK : k404NotFound);
 }
 
 Task<HttpResponsePtr> MagmaPortalController::agentLogin(HttpRequestPtr req) {
+    const auto auth = co_await authenticateAdmin(req);
+    if (!auth.ok) {
+        co_return auth.error;
+    }
     const auto json = req->getJsonObject();
     if (!json) {
         co_return jsonGuard();
     }
-    auto bootstrap = co_await magmaService().getPortalBootstrap(zoneCodeOf(req), queryValue(req, "business"));
-    if (!bootstrap.success) {
-        co_return toResponse(bootstrap, k404NotFound);
-    }
     data_support::dto::magma_net::AgentAuthDto dto(*json);
-    auto result = co_await magmaService().agents().agentLogin(
-        bootstrap.result["business"]["id"].asString(), dto);
+    auto result = co_await magmaService().agents().agentLogin(auth.businessId, dto);
     co_return toResponse(result, result.success ? k200OK : k401Unauthorized);
 }
 
 Task<HttpResponsePtr> MagmaPortalController::agentPinResetRequest(HttpRequestPtr req) {
-    const auto json = bodyJson(req);
-    auto bootstrap = co_await magmaService().getPortalBootstrap(zoneCodeOf(req), queryValue(req, "business"));
-    if (!bootstrap.success) {
-        co_return toResponse(bootstrap, k404NotFound);
+    const auto auth = co_await authenticateAdmin(req);
+    if (!auth.ok) {
+        co_return auth.error;
     }
+    const auto json = bodyJson(req);
     auto result = co_await magmaService().agents().requestAgentPinReset(
-        bootstrap.result["business"]["id"].asString(),
+        auth.businessId,
         json.get("agentIdentifier", "").asString());
     co_return toResponse(result);
 }
 
 Task<HttpResponsePtr> MagmaPortalController::agentPinReset(HttpRequestPtr req) {
+    const auto auth = co_await authenticateAdmin(req);
+    if (!auth.ok) {
+        co_return auth.error;
+    }
     const auto json = req->getJsonObject();
     if (!json) {
         co_return jsonGuard();
     }
-    auto bootstrap = co_await magmaService().getPortalBootstrap(zoneCodeOf(req), queryValue(req, "business"));
-    if (!bootstrap.success) {
-        co_return toResponse(bootstrap, k404NotFound);
-    }
     auto dto = data_support::dto::magma_net::AgentPinResetDto::fromJson(*json);
-    auto result = co_await magmaService().agents().resetAgentPin(
-        bootstrap.result["business"]["id"].asString(), dto);
+    auto result = co_await magmaService().agents().resetAgentPin(auth.businessId, dto);
     co_return toResponse(result, result.success ? k200OK : k400BadRequest);
 }

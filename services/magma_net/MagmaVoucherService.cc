@@ -312,6 +312,11 @@ namespace data_support::services {
 
     Task<dto::BaseApiResponse> MagmaVoucherService::redeemVoucher(
         const dto::magma_net::VoucherRedeemDto &dto) {
+        // The DTO's businessId is set by the controller from the caller's
+        // ClientId/ClientSecret — a voucher resolves to exactly one tenant.
+        if (dto.businessId.empty() || !isUuid(dto.businessId)) {
+            co_return errorResponse("A business context is required");
+        }
         const std::string normalised = HmacUtils::normaliseVoucherCode(dto.code);
         if (normalised.empty()) {
             co_return errorResponse("Enter a voucher code");
@@ -331,8 +336,9 @@ namespace data_support::services {
                 "JOIN magma_voucher_batches b ON b.id=v.batch_id "
                 "JOIN magma_data_plans p ON p.id=v.plan_id "
                 "LEFT JOIN magma_zones z ON z.business_id = v.business_id AND z.id = COALESCE(v.zone_id, "
-                "   (SELECT id FROM magma_zones WHERE zone_code=$2 LIMIT 1)) "
-                "WHERE v.code_hash = $1 LIMIT 1", voucherHash(normalised), dto.zoneCode);
+                "   (SELECT id FROM magma_zones WHERE zone_code=$2 AND business_id=v.business_id LIMIT 1)) "
+                "WHERE v.code_hash = $1 AND v.business_id = $3 LIMIT 1",
+                voucherHash(normalised), dto.zoneCode, dto.businessId);
 
             if (rows.empty()) {
                 co_return errorResponse("Invalid voucher code");
