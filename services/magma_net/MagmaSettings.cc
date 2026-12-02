@@ -52,12 +52,17 @@ namespace data_support::services {
     }
 
     MagmaSettings &MagmaSettings::instance() {
-        static MagmaSettings settings;
-        static bool loaded = false;
-        if (!loaded) {
-            settings.reload();
-            loaded = true;
-        }
+        // Function-local static with a guard built into the initializer: the
+        // static-init is sequenced once even under concurrent first calls
+        // (C++11 [stmt.dcl]/4). The previous shape kept a separate `loaded`
+        // flag, so two worker threads could both run reload() — the ephemeral
+        // key path then corrupted the heap and the process aborted on the
+        // first request that touched settings.
+        static MagmaSettings settings = [] {
+            MagmaSettings value;
+            value.reload();
+            return value;
+        }();
         return settings;
     }
 

@@ -28,6 +28,8 @@ psql "$DATABASE_URL" -f migrations/0002_radius_schema.sql
 psql "$DATABASE_URL" -f migrations/0003_magma_seed.sql
 # optional — only once session volume justifies it (rewrites magma_sessions):
 psql "$DATABASE_URL" -f migrations/0004_partitioning.sql
+psql "$DATABASE_URL" -f migrations/0005_subscriber_accounts.sql
+psql "$DATABASE_URL" -f migrations/0006_subscriber_pin.sql
 ```
 
 `0004` is optional and nothing in the C++ depends on it. `magma_sessions` gets one
@@ -186,9 +188,10 @@ address `10.200.1.1`, `service=login` (inert unless `/user aaa` uses RADIUS):
 ```
 
 
-### Subscriber accounts (MSISDN + password)
+### Subscriber accounts (MSISDN + password + PIN)
 
-`migrations/0005_subscriber_accounts.sql` turns a subscriber into an **account**.
+`migrations/0005_subscriber_accounts.sql` turns a subscriber into an **account**;
+`migrations/0006_subscriber_pin.sql` adds the PIN.
 Vouchers and cash sales still work; they now credit the account instead of
 minting a throw-away network identity.
 
@@ -197,10 +200,22 @@ minting a throw-away network identity.
 | What is the username? | The MSISDN, normalised to `0XXXXXXXXX` (what `PhoneNumberFormatter` produces) |
 | What is the password? | Whatever the customer chose in the portal, stored as bcrypt and sent to RADIUS as `Crypt-Password` |
 | How do they set it? | `POST /portal/auth/password/request` → SMS code, then `POST /portal/auth/password` with the code |
+| What is the PIN? | A 4-8 digit quick credential for the portal (`POST /portal/auth/pin/login`). Never projected into RADIUS. |
+| How do they set the PIN? | `POST /portal/auth/pin/request` → SMS code, then `POST /portal/auth/pin` with the code |
+| What does PIN login return? | An HS256 JWT (`JwtBearer` config). It unlocks `POST /portal/checkout/auth` and `GET /portal/account`. |
+| Can they buy without an account? | Yes: `POST /portal/checkout/guest` with just a phone number; the subscriber is registered on the spot and completes their profile later |
 | How many devices? | `Simultaneous-Use := <plan.device_limit>` (1–3); every session debits the same pool |
 | What if they buy twice? | The second bundle **queues** behind the running one; consumption is FIFO |
 | Unlimited over a volume bundle? | The unlimited package wins — volume bundles pause untouched and resume at expiry |
 | Where do the bytes go? | `magma_usage_debits`, one row per (session, bundle), so a dispute is answerable |
+
+**Buying a plan in the captive portal** takes `zoneId` and `planId` (from the
+`bootstrap` payload, which now includes both) — never the display codes. The
+backend resolves the `zoneCode`/`planCode` and enforces that the plan is on
+sale in that zone before starting the payment. Signed-in subscribers call
+`POST /portal/checkout/auth` with the PIN-login JWT; visitors call
+`POST /portal/checkout/guest` with a phone number and are registered as a
+(brand-new, WALK_IN) subscriber automatically.
 
 **FreeRADIUS must be able to check the hash.** `Crypt-Password` is verified with
 crypt(3), and the browser must be able to send the password, so the hotspot has
@@ -233,10 +248,12 @@ ends it); `Mikrotik-Total-Limit` carries the **shared** pool and is omitted whil
 an unlimited package is running, so volume bundles cannot cap an unlimited
 session.
 
-Each account additionally keeps one `mg:<subscription-uuid>` credential — the
+Each (subscribing) account additionally keeps one device credential — the
 one the portal uses to log a device in immediately after a purchase, before a
 password exists. It follows the bundle in force and is deleted when that bundle
 ends; `loginClient` reads it from the bundle in force, not merely the newest row.
+The username prefix tells you where the purchase came from: `mg:<uuid>` for
+guest purchases, `acct:<uuid>` for purchases made by a registered account.
 
 **Bundle switches do not disconnect anyone.** `refreshAccount` re-projects the
 credential and sends a CoA **rate/limit change** to the live sessions
@@ -249,7 +266,8 @@ credential and sends a CoA **rate/limit change** to the live sessions
 SELECT status, count(*) FROM magma_subscriptions GROUP BY 1;
 SELECT count(*) FROM magma_subscriptions WHERE status='QUEUED';
 SELECT count(*), sum(bytes) FROM magma_usage_debits WHERE created_at > now() - interval '1 day';
-SELECT username, attribute, value FROM radius.radcheck WHERE username NOT LIKE 'mg:%';
+SELECT username, attribute, value FROM radius.radcheck
+WHERE username NOT LIKE 'mg:%' AND username NOT LIKE 'acct:%' AND username NOT LIKE 'mgp:%';
 ```
 
 The ten-minute job (`syncUsage` → `enforceLimits`) writes debits, refreshes
@@ -389,9 +407,10 @@ Public (captive portal, no API key):
 
 | Method | Path | Purpose |
 | --- | --- | --- |
-| GET | `/api/v1/magma/portal/bootstrap?zone=CODE` | branding, zone status, plans |
-| GET | `/api/v1/magma/portal/plans?zone=CODE` | plan catalogue |
-| POST | `/api/v1/magma/portal/checkout` | start MoMo/card checkout |
+| GET | `/api/v1/magma/portal/bootstrap?zone=CODE` | branding, zone status, zone id, plans |
+| GET | `/api/v1/magma/portal/plans?zone=CODE` | plan catalogue (with ids) |
+| POST | `/api/v1/magma/portal/checkout/guest` | start MoMo/card checkout; registers the subscriber from `msisdn` |
+| POST | `/api/v1/magma/portal/checkout/auth` | same, for a signed-in subscriber (Bearer JWT; subscriber resolved server-side) |
 | GET | `/api/v1/magma/portal/checkout/{id}` | poll payment/provisioning |
 | POST | `/api/v1/magma/portal/checkout/{id}/login` | server-side hotspot login |
 | POST | `/api/v1/magma/portal/vouchers/redeem` | redeem voucher |
@@ -402,7 +421,10 @@ Public (captive portal, no API key):
 | POST | `/api/v1/magma/portal/auth/password/request` | SMS code to set/reset a password |
 | POST | `/api/v1/magma/portal/auth/password` | verify the code, set the password, project it |
 | POST | `/api/v1/magma/portal/auth/login` | MSISDN + password login (optional gateway login) |
-| GET | `/api/v1/magma/portal/account` | balance, bundles, expiry, recent debits (Bearer token) |
+| POST | `/api/v1/magma/portal/auth/pin/request` | SMS code to set/reset a PIN |
+| POST | `/api/v1/magma/portal/auth/pin` | verify the code, set the PIN (4-8 digits) |
+| POST | `/api/v1/magma/portal/auth/pin/login` | MSISDN (username) + PIN login; returns a subscriber JWT |
+| GET | `/api/v1/magma/portal/account` | balance, bundles, expiry, recent debits (Bearer token: PIN JWT or legacy HMAC token) |
 
 Webhooks (called by providers/devices):
 

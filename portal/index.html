@@ -64,8 +64,10 @@
         <option value="MOMO_AIRTELTIGO">AirtelTigo Money</option>
         <option value="CARD">Debit / credit card</option>
       </select>
-      <label for="msisdn">Mobile money number</label>
-      <input id="msisdn" inputmode="tel" placeholder="024 000 0000" autocomplete="tel">
+      <div id="msisdn-row">
+        <label for="msisdn">Phone number</label>
+        <input id="msisdn" inputmode="tel" placeholder="024 000 0000" autocomplete="tel">
+      </div>
       <button id="buy">Pay and connect</button>
       <div id="buy-status" class="status"></div>
     </div>
@@ -82,12 +84,12 @@
 
   <section id="account-panel" class="hidden">
     <div class="card" id="signin-card">
-      <label for="login-msisdn">Phone number</label>
-      <input id="login-msisdn" inputmode="tel" placeholder="024 000 0000" autocomplete="tel">
-      <label for="login-password">Password</label>
-      <input id="login-password" type="password" placeholder="Your password" autocomplete="current-password">
+      <label for="login-username">Phone number</label>
+      <input id="login-username" inputmode="tel" placeholder="024 000 0000" autocomplete="tel">
+      <label for="login-pin">PIN</label>
+      <input id="login-pin" type="password" inputmode="numeric" maxlength="8" placeholder="Your PIN" autocomplete="current-password">
       <button id="signin">Sign in</button>
-      <button id="show-reset" class="link" type="button">First time here, or forgot the password?</button>
+      <button id="show-reset" class="link" type="button">First time here, or forgot your PIN?</button>
       <div id="signin-status" class="status"></div>
     </div>
 
@@ -97,9 +99,9 @@
       <button id="request-code" class="secondary" type="button">Send me a code by SMS</button>
       <label for="reset-otp">6-digit code</label>
       <input id="reset-otp" inputmode="numeric" placeholder="123456" autocomplete="one-time-code">
-      <label for="reset-password">Choose a password</label>
-      <input id="reset-password" type="password" placeholder="At least 8 characters, letters and digits" autocomplete="new-password">
-      <button id="save-password">Save password and sign in</button>
+      <label for="reset-pin">Choose a PIN (4–8 digits)</label>
+      <input id="reset-pin" type="password" inputmode="numeric" maxlength="8" placeholder="Digits only" autocomplete="new-password">
+      <button id="save-pin">Save PIN and sign in</button>
       <div id="reset-status" class="status"></div>
     </div>
 
@@ -120,7 +122,8 @@
   const mac = params.get('mac') || params.get('client_mac') || '';
   const ip = params.get('ip') || '';
   let selectedPlan = null;
-  let plansByCode = {};
+  let zoneId = '';
+  let plansById = {};
   let business = '';
   let subscriberToken = sessionStorage.getItem('magma.token') || '';
 
@@ -149,11 +152,12 @@
     try {
       const bootstrap = await api('bootstrap?zone=' + encodeURIComponent(zone));
       business = (bootstrap.business && bootstrap.business.id) || '';
+      zoneId = (bootstrap.zone && bootstrap.zone.id) || '';
       document.getElementById('brand').textContent = bootstrap.business.name + ' WiFi';
       document.getElementById('zone-line').textContent =
         bootstrap.zone.name + ' · ' + (bootstrap.zone.district || '') + ' · ' + bootstrap.zone.status;
       const plans = Array.isArray(bootstrap.plans) ? bootstrap.plans : [];
-      plansByCode = {};
+      plansById = {};
       const container = document.getElementById('plans');
       container.innerHTML = '';
       if (!plans.length) {
@@ -161,23 +165,23 @@
         return;
       }
       plans.forEach((plan, index) => {
-        const code = plan.planCode || plan.code;
-        plansByCode[code] = plan;
+        const planKey = plan.id || plan.planId || plan.planCode || plan.code;
+        plansById[planKey] = plan;
         const row = document.createElement('div');
         row.className = 'plan' + (index === 0 ? ' selected' : '');
-        row.dataset.code = code;
+        row.dataset.planId = planKey;
         row.innerHTML = '<div><strong></strong><small></small></div><div class="price"></div>';
-        row.querySelector('strong').textContent = plan.name || code;
+        row.querySelector('strong').textContent = plan.name || plan.planCode || planKey;
         row.querySelector('small').textContent =
-          [plan.planType, plan.allowance].filter(Boolean).join(' · ');
+          [plan.planType || '', plan.allowance].filter(Boolean).join(' · ');
         row.querySelector('.price').textContent = money(plan.price);
         row.addEventListener('click', () => {
           document.querySelectorAll('.plan').forEach((el) => el.classList.remove('selected'));
           row.classList.add('selected');
-          selectedPlan = code;
+          selectedPlan = planKey;
         });
         container.appendChild(row);
-        if (index === 0) selectedPlan = code;
+        if (index === 0) selectedPlan = planKey;
       });
     } catch (error) {
       setStatus('buy-status', error.message, 'error');
@@ -185,24 +189,59 @@
     }
   }
 
+  async function checkoutRequest(path, body) {
+    const headers = { 'Content-Type': 'application/json' };
+    if (subscriberToken) headers['Authorization'] = 'Bearer ' + subscriberToken;
+    const response = await fetch('/api/v1/magma/portal/' + path, {
+      method: 'POST',
+      headers: headers,
+      body: JSON.stringify(body)
+    });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok || payload.success === false) {
+      if (response.status === 401 && subscriberToken) {
+        // Session expired — drop it and let the next attempt run as a guest.
+        subscriberToken = '';
+        sessionStorage.removeItem('magma.token');
+        renderBuyAuth();
+      }
+      throw new Error(payload.message || 'Checkout failed');
+    }
+    return payload.result || payload;
+  }
+
+  function renderBuyAuth() {
+    const row = document.getElementById('msisdn-row');
+    if (row) row.classList.toggle('hidden', !!subscriberToken);
+    const tab = document.getElementById('tab-account');
+    if (tab) tab.textContent = subscriberToken ? 'Account' : 'Sign in';
+  }
+
   async function buy() {
     const button = document.getElementById('buy');
     const method = document.getElementById('method').value;
     const msisdn = document.getElementById('msisdn').value.trim();
+    const signedIn = !!subscriberToken;
     if (!selectedPlan) return setStatus('buy-status', 'Choose a plan first.', 'error');
-    if (method !== 'CARD' && !msisdn) return setStatus('buy-status', 'Enter the MoMo number.', 'error');
+    if (!zoneId) return setStatus('buy-status', 'The zone is still loading. Try again.', 'error');
+    if (!signedIn && !msisdn) {
+      return setStatus('buy-status', 'Enter the phone number we should register the plan to.', 'error');
+    }
 
     button.disabled = true;
     setStatus('buy-status', 'Starting payment…');
     try {
-      const checkout = await api('checkout', {
-        method: 'POST',
-        body: JSON.stringify({
-          zoneCode: zone, planCode: selectedPlan, mac: mac, ip: ip,
-          msisdn: method === 'CARD' ? '' : msisdn, paymentMethod: method
-        })
-      });
-      setStatus('buy-status', checkout.message || 'Approve the prompt on your phone…', 'ok');
+      const body = {
+        zoneId: zoneId, planId: selectedPlan, mac: mac, ip: ip, paymentMethod: method
+      };
+      let path = 'checkout/guest';
+      if (signedIn) {
+        path = 'checkout/auth';
+      } else {
+        body.msisdn = msisdn;
+      }
+      const checkout = await checkoutRequest(path, body);
+      setStatus('buy-status', 'Approve the prompt on your phone…', 'ok');
 
       const intentId = checkout.intentId || (checkout.intent && checkout.intent.id);
       if (!intentId) throw new Error('Checkout did not return an reference');
@@ -312,7 +351,7 @@
         ? 'Unlimited package active · ' + left(account.secondsToExpiry)
         : mb(account.remainingMb) + ' left · ' + left(account.secondsToExpiry);
     summary.querySelectorAll('small')[1].textContent =
-      account.hasPassword ? 'Password set' : 'No password yet';
+      account.hasPin ? 'PIN set' : (account.hasPassword ? 'Password set' : 'No PIN yet');
 
     const list = document.getElementById('account-bundles');
     list.innerHTML = '';
@@ -321,12 +360,17 @@
       const row = document.createElement('div');
       row.className = 'plan';
       row.innerHTML = '<div><strong></strong><small></small></div><div class="price"></div>';
-      row.querySelector('strong').textContent = bundle.planName || bundle.planCode;
+      // The API answers camelCase; keep a snake_case fallback only for the
+      // proxy path that may skip the conversion on some builds.
+      const planName = bundle.planName || bundle.planCode || bundle.plan_name || bundle.plan_code || 'Bundle';
+      const planType = bundle.planType || bundle.plan_type || '';
+      const remainingMb = bundle.remainingMb !== undefined ? bundle.remainingMb : bundle.remaining_mb;
+      row.querySelector('strong').textContent = planName;
       row.querySelector('small').textContent =
-        [bundle.status, bundle.planType].filter(Boolean).join(' · ');
+        [bundle.status, planType].filter(Boolean).join(' · ');
       row.querySelector('.price').textContent =
-        bundle.planType === 'VOLUME' && bundle.remainingMb !== null
-          ? mb(bundle.remainingMb)
+        planType === 'VOLUME' && remainingMb !== undefined && remainingMb !== null
+          ? mb(remainingMb)
           : (bundle.status === 'QUEUED' ? 'Queued' : 'Active');
       list.appendChild(row);
     });
@@ -341,26 +385,27 @@
       renderAccount(await withToken('account'));
     } catch (error) {
       setStatus('signin-status', error.message, 'error');
+      renderBuyAuth();
       document.getElementById('account-card').classList.add('hidden');
       document.getElementById('signin-card').classList.remove('hidden');
     }
   }
 
   async function signIn() {
-    const msisdn = document.getElementById('login-msisdn').value.trim();
-    const password = document.getElementById('login-password').value;
-    if (!msisdn || !password) return setStatus('signin-status', 'Enter your number and password.', 'error');
+    const msisdn = document.getElementById('login-username').value.trim();
+    const pin = document.getElementById('login-pin').value;
+    if (!msisdn || !pin) return setStatus('signin-status', 'Enter your number and PIN.', 'error');
     const button = document.getElementById('signin');
     button.disabled = true;
     setStatus('signin-status', 'Signing in…');
     try {
-      const result = await api('auth/login' + tenant(), {
+      const result = await api('auth/pin/login' + tenant(), {
         method: 'POST',
-        body: JSON.stringify({ msisdn: msisdn, password: password, zoneCode: zone, mac: mac, ip: ip })
+        body: JSON.stringify({ username: msisdn, pin: pin })
       });
       remember(result);
-      setStatus('signin-status', result.online ? 'You are online. Enjoy!' :
-        (result.loginMessage || 'Signed in. Reconnect to the WiFi to start browsing.'), 'ok');
+      renderBuyAuth();
+      setStatus('signin-status', 'Signed in.', 'ok');
       await refreshAccount();
     } catch (error) {
       setStatus('signin-status', error.message, 'error');
@@ -376,7 +421,7 @@
     button.disabled = true;
     setStatus('reset-status', 'Sending…');
     try {
-      const result = await api('auth/password/request' + tenant(), {
+      const result = await api('auth/pin/request' + tenant(), {
         method: 'POST',
         body: JSON.stringify({ msisdn: msisdn })
       });
@@ -389,26 +434,27 @@
     }
   }
 
-  async function savePassword() {
+  async function savePin() {
     const msisdn = document.getElementById('reset-msisdn').value.trim();
     const otp = document.getElementById('reset-otp').value.trim();
-    const password = document.getElementById('reset-password').value;
-    if (!msisdn || !otp || !password) {
-      return setStatus('reset-status', 'Fill in the number, the code and a password.', 'error');
+    const pin = document.getElementById('reset-pin').value;
+    if (!msisdn || !otp || !pin) {
+      return setStatus('reset-status', 'Fill in the number, the code and a PIN.', 'error');
     }
-    const button = document.getElementById('save-password');
+    const button = document.getElementById('save-pin');
     button.disabled = true;
     setStatus('reset-status', 'Saving…');
     try {
-      const result = await api('auth/password' + tenant(), {
+      const result = await api('auth/pin' + tenant(), {
         method: 'POST',
-        body: JSON.stringify({ msisdn: msisdn, otp: otp, password: password })
+        body: JSON.stringify({ msisdn: msisdn, otp: otp, pin: pin })
       });
       remember(result);
-      setStatus('reset-status', 'Password saved.', 'ok');
-      document.getElementById('login-msisdn').value = msisdn;
+      renderBuyAuth();
+      setStatus('reset-status', 'PIN saved.', 'ok');
+      document.getElementById('login-username').value = msisdn;
       await refreshAccount();
-      setStatus('signin-status', 'You can now sign in with this number and password.', 'ok');
+      setStatus('signin-status', 'You can now sign in with this number and PIN.', 'ok');
     } catch (error) {
       setStatus('reset-status', error.message, 'error');
     } finally {
@@ -435,15 +481,17 @@
     document.getElementById('reset-card').classList.remove('hidden');
   });
   document.getElementById('request-code').addEventListener('click', requestCode);
-  document.getElementById('save-password').addEventListener('click', savePassword);
+  document.getElementById('save-pin').addEventListener('click', savePin);
   document.getElementById('signout').addEventListener('click', () => {
     subscriberToken = '';
     sessionStorage.removeItem('magma.token');
+    renderBuyAuth();
     document.getElementById('account-card').classList.add('hidden');
     document.getElementById('signin-card').classList.remove('hidden');
     setStatus('signin-status', 'Signed out.', 'ok');
   });
 
+  renderBuyAuth();
   load().then(() => {
     if (subscriberToken) showTab('account');
   });

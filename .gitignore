@@ -569,3 +569,8 @@ dist/
 node_modules/
 *.local
 
+
+# Local build scratch (verification only; CI builds in build/)
+/build-verify/
+/build-asan/
+/.deps-check/

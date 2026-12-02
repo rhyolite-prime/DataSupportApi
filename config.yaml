@@ -309,5 +309,13 @@ plugins:
       # show_microseconds: true
       # custom_time_format: ''
       # use_real_ip: false
-# custom_config: custom configuration for users. This object can be get by the app().getCustomConfig() method. 
-custom_config: {}
+# custom_config: custom configuration for users. This object can be get by the app().getCustomConfig() method.
+custom_config:
+  # HS256 subscriber-session tokens (MagmaSubscriberJwtAuthFilter / utils/JwtUtils).
+  # Keep in sync with config.json's JwtBearer block; in production prefer
+  # supplying these through the deployment environment rather than source control.
+  JwtBearer:
+    JwtSecurityKey: Rhyolite_ca91ca72-4864-4d55-9882-d9e365b81479
+    JwtIssuer: Rhyolite
+    JwtAudience: Rhyolite_Users
+    JwtExpirationTime: 3600
