@@ -42,6 +42,9 @@ namespace data_support::dto::magma_net {
         std::string paymentMethod = "MOMO_MTN";
         std::string email, customerName;
         std::string subscriberId;
+        // Server-set only: the business the calling ClientId/ClientSecret
+        // resolve to. Checkout is refused without one.
+        std::string businessId;
 
         static CheckoutIntentDto fromJson(const Json::Value &json) {
             CheckoutIntentDto dto;
