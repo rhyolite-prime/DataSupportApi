@@ -2,7 +2,7 @@
   "info": {
     "_postman_id": "876a46b1-816d-4e52-badc-72d4932ec9ac",
     "name": "MagmaNet API",
-    "description": "Community WiFi control plane for DataSupportApi.\n\n**Base URL** `{{baseUrl}}` (default `http://localhost:5702`).\n\n**Authentication**\n* `/admin/*` and `/internal/*` requests need the `ClientId` and `ClientSecret` headers created by the business API key service; they resolve to a `business_id`, which is the tenant scope for every query.\n* `/internal/jobs/*` requests instead send `X-Magma-Internal-Secret` (`MAGMA_INTERNAL_SECRET`).\n* `/portal/*` and `/webhooks/*` are public; webhooks are verified with the provider before anything is provisioned.\n* Exception: `POST /portal/checkout/auth` requires a subscriber Bearer JWT, issued by `POST /portal/auth/pin/login` or `POST /portal/auth/pin`. The HMAC token from the password flows is accepted only by `GET /portal/account`.\n\n**Sandbox** With `MAGMA_SANDBOX_PAYMENTS=true` checkout and payouts succeed without contacting Hubtel/Paystack, so the whole purchase flow can be exercised locally.\n\n**Setup** Run migrations 0001-0006, then `SELECT magma_provision_tenant(...)` to create a tenant with the seed plans and a default zone. Set `businessId`, `zoneId`, `zoneCode` and `planId` in the collection variables (the create requests capture IDs automatically).\n\n**Order of a purchase** checkout/guest (or checkout/auth when signed in) -> checkout status -> hotspot login, or vouchers/redeem.\n",
+    "description": "Community WiFi control plane for DataSupportApi.\n\n**Base URL** `{{baseUrl}}` (default `http://localhost:5702`).\n\n**Authentication**\n* `/admin/*` and `/internal/*` requests need the `ClientId` and `ClientSecret` headers created by the business API key service; they resolve to a `business_id`, which is the tenant scope for every query.\n* `/internal/jobs/*` requests instead send `X-Magma-Internal-Secret` (`MAGMA_INTERNAL_SECRET`).\n* `/portal/*` endpoints also require `ClientId` and `ClientSecret`; the tenant (`business_id`) is resolved from those credentials \u2014 `?business=` query parameters and body `business` fields are ignored. `POST /portal/checkout/auth` additionally requires the subscriber Bearer JWT; `GET /portal/account` accepts the PIN-issued JWT or the legacy password-login HMAC token (either must belong to the calling business).\n* `/webhooks/*` are called by the payment providers (Hubtel/Paystack) and cannot carry caller credentials; they are verified by querying the provider before anything is provisioned.\n* Exception: `POST /portal/checkout/auth` requires a subscriber Bearer JWT, issued by `POST /portal/auth/pin/login` or `POST /portal/auth/pin`. The HMAC token from the password flows is accepted only by `GET /portal/account`.\n\n**Sandbox** With `MAGMA_SANDBOX_PAYMENTS=true` checkout and payouts succeed without contacting Hubtel/Paystack, so the whole purchase flow can be exercised locally.\n\n**Setup** Run migrations 0001-0006, then `SELECT magma_provision_tenant(...)` to create a tenant with the seed plans and a default zone. Set `businessId`, `zoneId`, `zoneCode` and `planId` in the collection variables (the create requests capture IDs automatically).\n\n**Order of a purchase** checkout/guest (or checkout/auth when signed in) -> checkout status -> hotspot login, or vouchers/redeem.\n",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "item": [
@@ -16,13 +16,23 @@
             "method": "GET",
             "header": [
               {
+                "key": "ClientId",
+                "value": "{{clientId}}",
+                "type": "text"
+              },
+              {
+                "key": "ClientSecret",
+                "value": "{{clientSecret}}",
+                "type": "text"
+              },
+              {
                 "key": "Accept",
                 "value": "application/json",
                 "type": "text"
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/api/v1/magma/portal/bootstrap",
+              "raw": "{{baseUrl}}/api/v1/magma/portal/bootstrap?zone={{zoneCode}}",
               "host": [
                 "{{baseUrl}}"
               ],
@@ -39,12 +49,6 @@
                   "value": "{{zoneCode}}",
                   "description": "Zone code, e.g. KANESHIE",
                   "disabled": false
-                },
-                {
-                  "key": "business",
-                  "value": "{{businessId}}",
-                  "description": "Optional business UUID",
-                  "disabled": true
                 }
               ]
             },
@@ -57,13 +61,23 @@
             "method": "GET",
             "header": [
               {
+                "key": "ClientId",
+                "value": "{{clientId}}",
+                "type": "text"
+              },
+              {
+                "key": "ClientSecret",
+                "value": "{{clientSecret}}",
+                "type": "text"
+              },
+              {
                 "key": "Accept",
                 "value": "application/json",
                 "type": "text"
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/api/v1/magma/portal/plans",
+              "raw": "{{baseUrl}}/api/v1/magma/portal/plans?zone={{zoneCode}}",
               "host": [
                 "{{baseUrl}}"
               ],
@@ -80,12 +94,6 @@
                   "value": "{{zoneCode}}",
                   "description": "",
                   "disabled": false
-                },
-                {
-                  "key": "business",
-                  "value": "{{businessId}}",
-                  "description": "",
-                  "disabled": true
                 }
               ]
             },
@@ -98,13 +106,23 @@
             "method": "GET",
             "header": [
               {
+                "key": "ClientId",
+                "value": "{{clientId}}",
+                "type": "text"
+              },
+              {
+                "key": "ClientSecret",
+                "value": "{{clientSecret}}",
+                "type": "text"
+              },
+              {
                 "key": "Accept",
                 "value": "application/json",
                 "type": "text"
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/api/v1/magma/portal/status",
+              "raw": "{{baseUrl}}/api/v1/magma/portal/status?zone={{zoneCode}}",
               "host": [
                 "{{baseUrl}}"
               ],
@@ -121,12 +139,6 @@
                   "value": "{{zoneCode}}",
                   "description": "",
                   "disabled": false
-                },
-                {
-                  "key": "business",
-                  "value": "{{businessId}}",
-                  "description": "",
-                  "disabled": true
                 }
               ]
             },
@@ -138,6 +150,16 @@
           "request": {
             "method": "POST",
             "header": [
+              {
+                "key": "ClientId",
+                "value": "{{clientId}}",
+                "type": "text"
+              },
+              {
+                "key": "ClientSecret",
+                "value": "{{clientSecret}}",
+                "type": "text"
+              },
               {
                 "key": "Content-Type",
                 "value": "application/json",
@@ -161,7 +183,8 @@
                 "portal",
                 "checkout",
                 "guest"
-              ]
+              ],
+              "query": []
             },
             "body": {
               "mode": "raw",
@@ -172,7 +195,7 @@
                 }
               }
             },
-            "description": "Starts a purchase for a visitor with no account credentials. `msisdn` is required — the API normalises it and finds-or-creates the subscriber for that number; the customer completes their profile (full name, email) later. `zoneId` and `planId` come from the bootstrap/plans payloads; the backend resolves the matching zoneCode and planCode. In sandbox mode the intent is provisioned immediately and the response carries `intentId` plus `status: PROVISIONED`.\n\n`mac`/`ip` come from the hotspot (`$(mac)` / `$(ip)` in the login page); they bind the plan to this device."
+            "description": "Starts a purchase for a visitor with no account credentials. `msisdn` is required \u2014 the API normalises it and finds-or-creates the subscriber for that number; the customer completes their profile (full name, email) later. `zoneId` and `planId` come from the bootstrap/plans payloads; the backend resolves the matching zoneCode and planCode. In sandbox mode the intent is provisioned immediately and the response carries `intentId` plus `status: PROVISIONED`.\n\n`mac`/`ip` come from the hotspot (`$(mac)` / `$(ip)` in the login page); they bind the plan to this device."
           },
           "event": [
             {
@@ -197,6 +220,16 @@
           "request": {
             "method": "POST",
             "header": [
+              {
+                "key": "ClientId",
+                "value": "{{clientId}}",
+                "type": "text"
+              },
+              {
+                "key": "ClientSecret",
+                "value": "{{clientSecret}}",
+                "type": "text"
+              },
               {
                 "key": "Content-Type",
                 "value": "application/json",
@@ -225,7 +258,8 @@
                 "portal",
                 "checkout",
                 "auth"
-              ]
+              ],
+              "query": []
             },
             "body": {
               "mode": "raw",
@@ -236,7 +270,7 @@
                 }
               }
             },
-            "description": "Starts a purchase for a signed-in subscriber. The subscriber id, name, email and msisdn are resolved server-side from the Bearer JWT issued at sign-in (and the subscriber row) — any identity-shaped fields in the body are ignored. Send only device and payment details: `zoneId`, `planId`, `mac`, `ip`, `paymentMethod` (`MOMO_MTN` | `MOMO_TELECEL` | `MOMO_AIRTELTIGO` | `CARD`). Requires `Authorization: Bearer {{subscriberToken}}` from the PIN login."
+            "description": "Starts a purchase for a signed-in subscriber. The subscriber id, name, email and msisdn are resolved server-side from the Bearer JWT issued at sign-in (and the subscriber row) \u2014 any identity-shaped fields in the body are ignored. Send only device and payment details: `zoneId`, `planId`, `mac`, `ip`, `paymentMethod` (`MOMO_MTN` | `MOMO_TELECEL` | `MOMO_AIRTELTIGO` | `CARD`). Requires `Authorization: Bearer {{subscriberToken}}` from the PIN login."
           },
           "event": [
             {
@@ -262,6 +296,16 @@
             "method": "GET",
             "header": [
               {
+                "key": "ClientId",
+                "value": "{{clientId}}",
+                "type": "text"
+              },
+              {
+                "key": "ClientSecret",
+                "value": "{{clientSecret}}",
+                "type": "text"
+              },
+              {
                 "key": "Accept",
                 "value": "application/json",
                 "type": "text"
@@ -279,7 +323,8 @@
                 "portal",
                 "checkout",
                 "{{intentId}}"
-              ]
+              ],
+              "query": []
             },
             "description": "Poll while the customer approves the MoMo prompt. `result.status` is one of NEW, AWAITING_PAYMENT, PROVISIONED, FAILED or EXPIRED."
           }
@@ -289,6 +334,16 @@
           "request": {
             "method": "POST",
             "header": [
+              {
+                "key": "ClientId",
+                "value": "{{clientId}}",
+                "type": "text"
+              },
+              {
+                "key": "ClientSecret",
+                "value": "{{clientSecret}}",
+                "type": "text"
+              },
               {
                 "key": "Accept",
                 "value": "application/json",
@@ -308,7 +363,8 @@
                 "checkout",
                 "{{intentId}}",
                 "login"
-              ]
+              ],
+              "query": []
             },
             "description": "Called by the portal after a PROVISIONED checkout. The server checks the device's MAC/IP against the gateway host table and then logs the client into the hotspot via RouterOS REST. Returns 409 when the device is not yet visible on the gateway."
           }
@@ -318,6 +374,16 @@
           "request": {
             "method": "POST",
             "header": [
+              {
+                "key": "ClientId",
+                "value": "{{clientId}}",
+                "type": "text"
+              },
+              {
+                "key": "ClientSecret",
+                "value": "{{clientSecret}}",
+                "type": "text"
+              },
               {
                 "key": "Content-Type",
                 "value": "application/json",
@@ -341,7 +407,8 @@
                 "portal",
                 "vouchers",
                 "redeem"
-              ]
+              ],
+              "query": []
             },
             "body": {
               "mode": "raw",
@@ -361,6 +428,16 @@
             "method": "POST",
             "header": [
               {
+                "key": "ClientId",
+                "value": "{{clientId}}",
+                "type": "text"
+              },
+              {
+                "key": "ClientSecret",
+                "value": "{{clientSecret}}",
+                "type": "text"
+              },
+              {
                 "key": "Content-Type",
                 "value": "application/json",
                 "type": "text"
@@ -372,7 +449,7 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/api/v1/magma/portal/tickets",
+              "raw": "{{baseUrl}}/api/v1/magma/portal/tickets?zone={{zoneCode}}",
               "host": [
                 "{{baseUrl}}"
               ],
@@ -427,6 +504,16 @@
             "method": "POST",
             "header": [
               {
+                "key": "ClientId",
+                "value": "{{clientId}}",
+                "type": "text"
+              },
+              {
+                "key": "ClientSecret",
+                "value": "{{clientSecret}}",
+                "type": "text"
+              },
+              {
                 "key": "Content-Type",
                 "value": "application/json",
                 "type": "text"
@@ -438,7 +525,7 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/api/v1/magma/portal/agents/login",
+              "raw": "{{baseUrl}}/api/v1/magma/portal/agents/login?zone={{zoneCode}}",
               "host": [
                 "{{baseUrl}}"
               ],
@@ -494,6 +581,16 @@
             "method": "POST",
             "header": [
               {
+                "key": "ClientId",
+                "value": "{{clientId}}",
+                "type": "text"
+              },
+              {
+                "key": "ClientSecret",
+                "value": "{{clientSecret}}",
+                "type": "text"
+              },
+              {
                 "key": "Content-Type",
                 "value": "application/json",
                 "type": "text"
@@ -505,7 +602,7 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/api/v1/magma/portal/agents/pin/reset/request",
+              "raw": "{{baseUrl}}/api/v1/magma/portal/agents/pin/reset/request?zone={{zoneCode}}",
               "host": [
                 "{{baseUrl}}"
               ],
@@ -546,6 +643,16 @@
             "method": "POST",
             "header": [
               {
+                "key": "ClientId",
+                "value": "{{clientId}}",
+                "type": "text"
+              },
+              {
+                "key": "ClientSecret",
+                "value": "{{clientSecret}}",
+                "type": "text"
+              },
+              {
                 "key": "Content-Type",
                 "value": "application/json",
                 "type": "text"
@@ -557,7 +664,7 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/api/v1/magma/portal/agents/pin/reset",
+              "raw": "{{baseUrl}}/api/v1/magma/portal/agents/pin/reset?zone={{zoneCode}}",
               "host": [
                 "{{baseUrl}}"
               ],
@@ -602,6 +709,16 @@
             "method": "POST",
             "header": [
               {
+                "key": "ClientId",
+                "value": "{{clientId}}",
+                "type": "text"
+              },
+              {
+                "key": "ClientSecret",
+                "value": "{{clientSecret}}",
+                "type": "text"
+              },
+              {
                 "key": "Content-Type",
                 "value": "application/json",
                 "type": "text"
@@ -613,7 +730,7 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/api/v1/magma/portal/auth/pin/request?business={{businessId}}",
+              "raw": "{{baseUrl}}/api/v1/magma/portal/auth/pin/request",
               "host": [
                 "{{baseUrl}}"
               ],
@@ -626,13 +743,7 @@
                 "pin",
                 "request"
               ],
-              "query": [
-                {
-                  "key": "business",
-                  "value": "{{businessId}}",
-                  "description": "Tenant UUID"
-                }
-              ]
+              "query": []
             },
             "body": {
               "mode": "raw",
@@ -652,6 +763,16 @@
             "method": "POST",
             "header": [
               {
+                "key": "ClientId",
+                "value": "{{clientId}}",
+                "type": "text"
+              },
+              {
+                "key": "ClientSecret",
+                "value": "{{clientSecret}}",
+                "type": "text"
+              },
+              {
                 "key": "Content-Type",
                 "value": "application/json",
                 "type": "text"
@@ -663,7 +784,7 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/api/v1/magma/portal/auth/pin?business={{businessId}}",
+              "raw": "{{baseUrl}}/api/v1/magma/portal/auth/pin",
               "host": [
                 "{{baseUrl}}"
               ],
@@ -675,13 +796,7 @@
                 "auth",
                 "pin"
               ],
-              "query": [
-                {
-                  "key": "business",
-                  "value": "{{businessId}}",
-                  "description": "Tenant UUID"
-                }
-              ]
+              "query": []
             },
             "body": {
               "mode": "raw",
@@ -692,7 +807,7 @@
                 }
               }
             },
-            "description": "Verifies the code and stores a bcrypt hash of the 4-8 digit PIN. The PIN is never projected into RADIUS — it guards only the portal account surface. Returns a subscriber JWT (JwtBearer config), same claims as the PIN login."
+            "description": "Verifies the code and stores a bcrypt hash of the 4-8 digit PIN. The PIN is never projected into RADIUS \u2014 it guards only the portal account surface. Returns a subscriber JWT (JwtBearer config), same claims as the PIN login."
           },
           "event": [
             {
@@ -716,6 +831,16 @@
             "method": "POST",
             "header": [
               {
+                "key": "ClientId",
+                "value": "{{clientId}}",
+                "type": "text"
+              },
+              {
+                "key": "ClientSecret",
+                "value": "{{clientSecret}}",
+                "type": "text"
+              },
+              {
                 "key": "Content-Type",
                 "value": "application/json",
                 "type": "text"
@@ -727,7 +852,7 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/api/v1/magma/portal/auth/pin/login?business={{businessId}}",
+              "raw": "{{baseUrl}}/api/v1/magma/portal/auth/pin/login",
               "host": [
                 "{{baseUrl}}"
               ],
@@ -740,13 +865,7 @@
                 "pin",
                 "login"
               ],
-              "query": [
-                {
-                  "key": "business",
-                  "value": "{{businessId}}",
-                  "description": "Tenant UUID"
-                }
-              ]
+              "query": []
             },
             "body": {
               "mode": "raw",
@@ -757,7 +876,7 @@
                 }
               }
             },
-            "description": "Signs a subscriber in with their phone number (the account username) and PIN. Returns an HS256 JWT (JwtBearer config) carrying subscriberId, msisdn, fullName, email and businessId claims, plus the bundle-in-force summary. The JWT unlocks `POST /portal/checkout/auth` (via MagmaSubscriberJwtAuthFilter) and `GET /portal/account`. PIN login does not log the device onto the hotspot — use the password login for that."
+            "description": "Signs a subscriber in with their phone number (the account username) and PIN. Returns an HS256 JWT (JwtBearer config) carrying subscriberId, msisdn, fullName, email and businessId claims, plus the bundle-in-force summary. The JWT unlocks `POST /portal/checkout/auth` (via MagmaSubscriberJwtAuthFilter) and `GET /portal/account`. PIN login does not log the device onto the hotspot \u2014 use the password login for that."
           },
           "event": [
             {
@@ -780,6 +899,16 @@
           "request": {
             "method": "POST",
             "header": [
+              {
+                "key": "ClientId",
+                "value": "{{clientId}}",
+                "type": "text"
+              },
+              {
+                "key": "ClientSecret",
+                "value": "{{clientSecret}}",
+                "type": "text"
+              },
               {
                 "key": "Content-Type",
                 "value": "application/json",
@@ -805,12 +934,7 @@
                 "password",
                 "request"
               ],
-              "query": [
-                {
-                  "key": "business",
-                  "value": "{{businessId}}"
-                }
-              ]
+              "query": []
             },
             "body": {
               "mode": "raw",
@@ -829,6 +953,16 @@
           "request": {
             "method": "POST",
             "header": [
+              {
+                "key": "ClientId",
+                "value": "{{clientId}}",
+                "type": "text"
+              },
+              {
+                "key": "ClientSecret",
+                "value": "{{clientSecret}}",
+                "type": "text"
+              },
               {
                 "key": "Content-Type",
                 "value": "application/json",
@@ -853,12 +987,7 @@
                 "auth",
                 "password"
               ],
-              "query": [
-                {
-                  "key": "business",
-                  "value": "{{businessId}}"
-                }
-              ]
+              "query": []
             },
             "body": {
               "mode": "raw",
@@ -877,6 +1006,16 @@
           "request": {
             "method": "POST",
             "header": [
+              {
+                "key": "ClientId",
+                "value": "{{clientId}}",
+                "type": "text"
+              },
+              {
+                "key": "ClientSecret",
+                "value": "{{clientSecret}}",
+                "type": "text"
+              },
               {
                 "key": "Content-Type",
                 "value": "application/json",
@@ -901,13 +1040,7 @@
                 "auth",
                 "login"
               ],
-              "query": [
-                {
-                  "key": "business",
-                  "value": "{{businessId}}",
-                  "description": "Tenant UUID"
-                }
-              ]
+              "query": []
             },
             "body": {
               "mode": "raw",
@@ -918,7 +1051,7 @@
                 }
               }
             },
-            "description": "Signs a subscriber in with their phone number and password. Issues the legacy HMAC token (accepted by `GET /portal/account` only — it is NOT a JWT and will not unlock `POST /portal/checkout/auth`). For checkout/auth use the PIN login above. When mac + ip are supplied the gateway also logs the device in (needs login-by=http-pap)."
+            "description": "Signs a subscriber in with their phone number and password. Issues the legacy HMAC token (accepted by `GET /portal/account` only \u2014 it is NOT a JWT and will not unlock `POST /portal/checkout/auth`). For checkout/auth use the PIN login above. When mac + ip are supplied the gateway also logs the device in (needs login-by=http-pap)."
           },
           "event": [
             {
@@ -942,6 +1075,16 @@
             "method": "GET",
             "header": [
               {
+                "key": "ClientId",
+                "value": "{{clientId}}",
+                "type": "text"
+              },
+              {
+                "key": "ClientSecret",
+                "value": "{{clientSecret}}",
+                "type": "text"
+              },
+              {
                 "key": "Authorization",
                 "value": "Bearer {{subscriberToken}}",
                 "type": "text"
@@ -963,7 +1106,8 @@
                 "magma",
                 "portal",
                 "account"
-              ]
+              ],
+              "query": []
             },
             "description": "Bearer token from either sign-in (PIN JWT or the legacy password-login HMAC token). Shows the bundle in force, the shared volume pool (-1 while unlimited runs), expiry, every stacked bundle and the last 20 debits."
           }
@@ -1328,7 +1472,7 @@
                 }
               }
             },
-            "description": "Creates a coverage zone (one gateway/NAS plus N bridged APs). `upstreamIsCgnat` should stay true for consumer MTN/Telecel fibre — RADIUS then arrives over the WireGuard tunnel rather than inbound on a public IP."
+            "description": "Creates a coverage zone (one gateway/NAS plus N bridged APs). `upstreamIsCgnat` should stay true for consumer MTN/Telecel fibre \u2014 RADIUS then arrives over the WireGuard tunnel rather than inbound on a public IP."
           },
           "event": [
             {
@@ -3231,7 +3375,7 @@
                 }
               }
             },
-            "description": "Enrols a gateway or AP. Role is GATEWAY or AP; only gateways are NAS clients. The response returns the generated `apiPassword` and `radiusSecret` ONCE — paste them into the RouterOS bootstrap script. Ciphertext columns are omitted from the response."
+            "description": "Enrols a gateway or AP. Role is GATEWAY or AP; only gateways are NAS clients. The response returns the generated `apiPassword` and `radiusSecret` ONCE \u2014 paste them into the RouterOS bootstrap script. Ciphertext columns are omitted from the response."
           },
           "event": [
             {

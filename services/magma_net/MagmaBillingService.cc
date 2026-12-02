@@ -227,6 +227,12 @@ namespace data_support::services {
 
     Task<dto::BaseApiResponse> MagmaBillingService::createCheckoutIntent(
         const dto::magma_net::CheckoutIntentDto &dto) {
+        // The caller's ClientId/ClientSecret resolves to exactly one business;
+        // the DTO's businessId is set by the controller from those credentials,
+        // and the zone/plan/subscriber must all live inside that tenant.
+        if (dto.businessId.empty() || !isUuid(dto.businessId)) {
+            co_return errorResponse("A business context is required");
+        }
         // The plan and zone arrive by row id; the codes are resolved below.
         if (dto.zoneId.empty() || dto.planId.empty() || dto.mac.empty()) {
             co_return errorResponse("zoneId, planId and mac are required");
@@ -265,7 +271,7 @@ namespace data_support::services {
 
             auto zoneRows = co_await db->execSqlCoro(
                 "SELECT id, business_id, zone_code, name, status FROM magma_zones "
-                "WHERE id=$1 LIMIT 1", dto.zoneId);
+                "WHERE id=$1 AND business_id=$2 LIMIT 1", dto.zoneId, dto.businessId);
             if (zoneRows.empty()) {
                 co_return errorResponse("Unknown zone");
             }
@@ -432,9 +438,14 @@ namespace data_support::services {
         }
     }
 
-    Task<dto::BaseApiResponse> MagmaBillingService::getCheckoutStatus(const std::string &intentId) {
+    Task<dto::BaseApiResponse> MagmaBillingService::getCheckoutStatus(const std::string &intentId,
+                                                                      const std::string &businessId) {
         try {
             auto db = app().getDbClient();
+            // When the caller supplies a tenant (the portal does, always), the
+            // intent must belong to it — cross-tenant reads are refused without
+            // revealing whether the id exists. `$2=''` means "unscoped" for the
+            // internal payment-completion path; the text comparison stays valid.
             auto rows = co_await db->execSqlCoro(
                 "SELECT i.id, i.status, i.expires_at, i.mac_address, i.login_attempts, "
                 "t.status AS payment_status, t.amount, t.provider, t.internal_reference, "
@@ -448,7 +459,7 @@ namespace data_support::services {
                 "   ORDER BY created_at DESC LIMIT 1) "
                 "JOIN magma_data_plans p ON p.id=i.plan_id "
                 "JOIN magma_zones z ON z.id=i.zone_id "
-                "WHERE i.id=$1", intentId);
+                "WHERE i.id=$1 AND ($2='' OR z.business_id::text=$2)", intentId, businessId);
             if (rows.empty()) {
                 co_return errorResponse("Checkout not found");
             }
@@ -541,10 +552,16 @@ namespace data_support::services {
         }
     }
 
-    Task<dto::BaseApiResponse> MagmaBillingService::loginClient(const std::string &intentId) {
+    Task<dto::BaseApiResponse> MagmaBillingService::loginClient(const std::string &intentId,
+                                                                 const std::string &businessId) {
         try {
             auto intent = co_await loadIntent(intentId);
             if (intent.empty()) {
+                co_return errorResponse("Checkout not found");
+            }
+            if (!businessId.empty() &&
+                intent.get("business_id", "").asString() != businessId) {
+                // Tenant mismatch: answer as if the intent did not exist.
                 co_return errorResponse("Checkout not found");
             }
             if (intent.get("status", "").asString() != "PROVISIONED") {

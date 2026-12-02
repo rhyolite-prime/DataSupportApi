@@ -16,10 +16,12 @@ namespace data_support::dto::magma_net {
      * `planCode` / `zoneCode` values used internally (payment descriptions,
      * logging, the sandbox fast-path response).
      *
-     * `subscriberId` is never read from the JSON body: the authenticated
-     * checkout sets it from the verified JWT (see MagmaSubscriberJwtAuthFilter)
-     * after loading the subscriber row. The unauthenticated checkout leaves it
-     * empty and the subscriber is resolved from `msisdn` instead.
+     * `subscriberId` and `businessId` are never read from the JSON body: the
+     * authenticated checkout sets `subscriberId` from the verified JWT (see
+     * MagmaSubscriberJwtAuthFilter) and both are scoped to the business the
+     * calling `ClientId`/`ClientSecret` resolve to (see authenticateAdmin —
+     * resolving the tenant is the backend's sole responsibility). The
+     * trouble-free path is a zone that belongs to that business.
      */
     /** Numeric/boolean JSON values must not reach .asString() (it throws). */
     inline std::string jsonScalar(const Json::Value &json, const char *key) {
@@ -58,6 +60,9 @@ namespace data_support::dto::magma_net {
 
     struct VoucherRedeemDto {
         std::string code, zoneCode, mac, ip, msisdn;
+        // Server-set only: the business the calling ClientId/ClientSecret
+        // resolve to. Redemption is refused without one.
+        std::string businessId;
 
         static VoucherRedeemDto fromJson(const Json::Value &json) {
             VoucherRedeemDto dto;

@@ -1061,10 +1061,13 @@ column names internally (they are also read back as row keys) and
 JSON *text* columns — provider callbacks, plan snapshots, outbox payloads — are
 emitted as strings, so their provider-side keys are untouched.
 
-### 7.1 `MagmaPortalController` — public, pre-auth
+### 7.1 `MagmaPortalController` — customer-facing
 
-No API key (the customer has none). Protected by HMAC signature + per-IP/MAC rate limits + CORS
-restricted to the portal origin.
+Every route requires the business `ClientId`/`ClientSecret` headers; the tenant is resolved from
+those credentials and never from the request (query `?business=` and body `business` are ignored).
+`checkout/auth` additionally needs the subscriber Bearer JWT; `GET /portal/account` accepts the
+HS256 PIN-login JWT or the legacy HMAC token (either must belong to the calling business). Rate
+limits still apply.
 
 | Method | Path |
 |---|---|

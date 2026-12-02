@@ -1,15 +1,21 @@
 //
-// MagmaNet — public captive-portal API (no API key, rate limited in services).
+// MagmaNet — captive-portal API. Every endpoint requires the business
+// `ClientId`/`ClientSecret` headers (authenticateAdmin); the tenant is
+// resolved from those credentials and never from the request (`?business=`
+// and body `business` fields are ignored).
 //
 // Two checkout flavours:
-//   POST /portal/checkout/guest  — no credentials. Body carries `msisdn`; a
-//        subscriber is found-or-created for the number (profile completed
-//        later: email, full name).
-//   POST /portal/checkout/auth   — MagmaSubscriberJwtAuthFilter (the HS256 JWT from
-//        PIN sign-in or PIN set). subscriber id, name, email and msisdn are
-//        resolved server-side; the body only carries zoneId + planId + device
-//        and payment details. The legacy password-login HMAC token is NOT
-//        accepted here — it only opens GET /portal/account.
+//   POST /portal/checkout/guest  — credentials required; a device on a LIVE
+//        zone of the calling business can purchase without an account.
+//        Body carries `msisdn`; a subscriber is found-or-created for the
+//        number (profile completed later: email, full name).
+//   POST /portal/checkout/auth   — credentials + MagmaSubscriberJwtAuthFilter
+//        (the HS256 JWT from PIN sign-in or PIN set). Subscriber id, name,
+//        email and msisdn are resolved server-side; the body only carries
+//        zoneId + planId + device and payment details. The legacy
+//        password-login HMAC token is NOT accepted here — it only opens
+//        GET /portal/account. The token's business must match the business
+//        the credentials resolve to.
 //
 
 #ifndef DATASUPPORTAPI_MAGMAPORTALCONTROLLER_H
