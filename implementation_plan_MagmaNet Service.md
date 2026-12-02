@@ -1093,6 +1093,13 @@ be idempotent, and return 200 fast (queue the work via outbox).
 Zones, devices, plans, subscribers, sessions, transactions, vouchers, agents, tickets, alerts,
 reports. Every write is audit-logged with actor + before/after.
 
+The catalogue is filterable: `GET /magma/admin/plans?planType=VOLUME` returns only the
+data-capped bundles, `planType=UNLIMITED` only the time-based passes, and
+`planType=VOLUME,UNLIMITED` both. The value is case-insensitive and composes with
+`includeInactive` (deactivated plans stay hidden unless asked for). A type outside
+`TIME`/`VOLUME`/`UNLIMITED` is answered `400` with the allowed values rather than ignored —
+a filter that silently matches everything is worse than an error.
+
 ### 7.4 `MagmaAgentController`
 
 `login`, `dashboard`, `stock`, `sell`, `transactions`, `statement`, `settlement`, `pin/change`.
