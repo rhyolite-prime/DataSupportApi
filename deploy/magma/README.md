@@ -395,15 +395,24 @@ If no scheduler is available, put the same calls in cron:
 `portal/index.html` is a dependency-free captive-portal SPA (plan selection, MoMo
 prompt, polling, voucher redemption, agent login). Serve it from the API's
 `document_root` (`./portal/`), the VPS reverse proxy, or a CDN. It calls the
-public `/api/v1/magma/portal/*` endpoints with relative URLs, so it works on the
-same origin as the API and needs no CORS setup.
+`/api/v1/magma/portal/*` endpoints with relative URLs, so it works on the same
+origin as the API and needs no CORS setup.
+
+**The portal endpoints require the business `ClientId`/`ClientSecret`.** Do not commit
+those into `portal/index.html` — anyone who can reach the page would hold keys that unlock
+the whole control plane (admin endpoints accept the same pair). Serve the page behind a
+server-side injection step or a same-origin proxy that attaches the credential pair
+(e.g. a placeholder that your web server substitutes at deploy time, or a thin proxy
+forwarding to the API), and issue a dedicated credential pair for the portal so it can be
+rotated independently.
 
 Point the hotspot `login.html` at `/portal/index.html?zone=KANESHIE&mac=$(mac)&ip=$(ip)`;
 RouterOS substitutes `$(mac)`/`$(ip)` for the client.
 
 ## 7. Endpoint map
 
-Public (captive portal, no API key):
+Captive portal (business `ClientId`/`ClientSecret` required on **every** row — the tenant
+is resolved from those credentials and `?business=` / body `business` fields are ignored):
 
 | Method | Path | Purpose |
 | --- | --- | --- |

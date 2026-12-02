@@ -28,11 +28,13 @@ namespace data_support::services {
         // --- captive portal -------------------------------------------------
         drogon::Task<dto::BaseApiResponse> createCheckoutIntent(
             const dto::magma_net::CheckoutIntentDto &dto);
-        drogon::Task<dto::BaseApiResponse> getCheckoutStatus(const std::string &intentId);
+        drogon::Task<dto::BaseApiResponse> getCheckoutStatus(const std::string &intentId,
+                                                              const std::string &businessId = "");
         drogon::Task<dto::BaseApiResponse> completeCheckout(const std::string &intentId,
                                                             const std::string &providerReference,
                                                             const Json::Value &rawCallback);
-        drogon::Task<dto::BaseApiResponse> loginClient(const std::string &intentId);
+        drogon::Task<dto::BaseApiResponse> loginClient(const std::string &intentId,
+                                                        const std::string &businessId = "");
         drogon::Task<dto::BaseApiResponse> loginDevice(const std::string &businessId,
                                                        const std::string &zoneId,
                                                        const std::string &subscriptionId,
