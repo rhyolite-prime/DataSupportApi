@@ -22,6 +22,12 @@ namespace data_support::dto::magma_net {
      * calling `ClientId`/`ClientSecret` resolve to (see authenticateAdmin —
      * resolving the tenant is the backend's sole responsibility). The
      * trouble-free path is a zone that belongs to that business.
+     *
+     * `source` is never read from the JSON body either: the endpoint records
+     * where the checkout came from ('WEB' captive portal or 'USSD').
+     * `beneficiaryMsisdn`/`beneficiaryName` ARE read from the body — that is
+     * how a buyer gifts a plan to someone else. The plan is credited to the
+     * beneficiary's account; the buyer pays.
      */
     /** Numeric/boolean JSON values must not reach .asString() (it throws). */
     inline std::string jsonScalar(const Json::Value &json, const char *key) {
@@ -45,6 +51,12 @@ namespace data_support::dto::magma_net {
         // Server-set only: the business the calling ClientId/ClientSecret
         // resolve to. Checkout is refused without one.
         std::string businessId;
+        // Server-set only: which channel originated the checkout. 'WEB' for
+        // the captive portal, 'USSD' for the USSD service. Never read from JSON.
+        std::string source = "WEB";
+        // Buy-for-someone-else: the plan is credited to this MSISDN instead of
+        // the buyer's (optional). Read from the JSON body — the caller chooses it.
+        std::string beneficiaryMsisdn, beneficiaryName;
 
         static CheckoutIntentDto fromJson(const Json::Value &json) {
             CheckoutIntentDto dto;
@@ -57,6 +69,8 @@ namespace data_support::dto::magma_net {
             dto.paymentMethod = method.empty() ? "MOMO_MTN" : method;
             dto.email = jsonScalar(json, "email");
             dto.customerName = jsonScalar(json, "customerName");
+            dto.beneficiaryMsisdn = jsonScalar(json, "beneficiaryMsisdn");
+            dto.beneficiaryName = jsonScalar(json, "beneficiaryName");
             return dto;
         }
     };

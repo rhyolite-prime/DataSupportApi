@@ -9,6 +9,16 @@
 //        zone of the calling business can purchase without an account.
 //        Body carries `msisdn`; a subscriber is found-or-created for the
 //        number (profile completed later: email, full name).
+//   POST /portal/checkout/ussd   — credentials required (the USSD platform
+//        holds them server-side); the MoMo prompt is pushed to the payer's
+//        phone and the response carries the message the USSD menu reads out.
+//        `mac` is optional (the buyer is on a phone session).
+//
+// Every checkout flavour accepts an optional `beneficiaryMsisdn` /
+// `beneficiaryName`: buy the plan for someone else. The plan is credited to
+// the beneficiary's account — existing accounts are topped up, new ones are
+// opened — and the buyer pays. A beneficiary (or first-time buyer) with no
+// credentials gets a default PIN by SMS after payment.
 //   POST /portal/checkout/auth   — credentials + MagmaSubscriberJwtAuthFilter
 //        (the HS256 JWT from PIN sign-in or PIN set). Subscriber id, name,
 //        email and msisdn are resolved server-side; the body only carries
@@ -34,6 +44,7 @@ public:
     ADD_METHOD_TO(MagmaPortalController::plans, std::string(PREFIX) + "plans", Get, Options);
     ADD_METHOD_TO(MagmaPortalController::zoneStatus, std::string(PREFIX) + "status", Get, Options);
     ADD_METHOD_TO(MagmaPortalController::checkoutGuest, std::string(PREFIX) + "checkout/guest", Post, Options);
+    ADD_METHOD_TO(MagmaPortalController::checkoutUssd, std::string(PREFIX) + "checkout/ussd", Post, Options);
     ADD_METHOD_TO(MagmaPortalController::checkoutAuth, std::string(PREFIX) + "checkout/auth", Post, Options, "MagmaSubscriberJwtAuthFilter");
     ADD_METHOD_TO(MagmaPortalController::checkoutStatus, std::string(PREFIX) + "checkout/{1}", Get, Options);
     ADD_METHOD_TO(MagmaPortalController::login, std::string(PREFIX) + "checkout/{1}/login", Post, Options);
@@ -55,6 +66,7 @@ public:
     Task<HttpResponsePtr> plans(HttpRequestPtr req);
     Task<HttpResponsePtr> zoneStatus(HttpRequestPtr req);
     Task<HttpResponsePtr> checkoutGuest(HttpRequestPtr req);
+    Task<HttpResponsePtr> checkoutUssd(HttpRequestPtr req);
     Task<HttpResponsePtr> checkoutAuth(HttpRequestPtr req);
     Task<HttpResponsePtr> checkoutStatus(HttpRequestPtr req, std::string intentId);
     Task<HttpResponsePtr> login(HttpRequestPtr req, std::string intentId);
