@@ -2,7 +2,7 @@
   "info": {
     "_postman_id": "876a46b1-816d-4e52-badc-72d4932ec9ac",
     "name": "MagmaNet API",
-    "description": "Community WiFi control plane for DataSupportApi.\n\n**Base URL** `{{baseUrl}}` (default `http://localhost:5702`).\n\n**Authentication**\n* `/admin/*` and `/internal/*` requests need the `ClientId` and `ClientSecret` headers created by the business API key service; they resolve to a `business_id`, which is the tenant scope for every query.\n* `/internal/jobs/*` requests instead send `X-Magma-Internal-Secret` (`MAGMA_INTERNAL_SECRET`).\n* `/portal/*` endpoints also require `ClientId` and `ClientSecret`; the tenant (`business_id`) is resolved from those credentials \u2014 `?business=` query parameters and body `business` fields are ignored. `POST /portal/checkout/auth` additionally requires the subscriber Bearer JWT; `GET /portal/account` accepts the PIN-issued JWT or the legacy password-login HMAC token (either must belong to the calling business).\n* `/webhooks/*` are called by the payment providers (Hubtel/Paystack) and cannot carry caller credentials; they are verified by querying the provider before anything is provisioned.\n* Exception: `POST /portal/checkout/auth` requires a subscriber Bearer JWT, issued by `POST /portal/auth/pin/login` or `POST /portal/auth/pin`. The HMAC token from the password flows is accepted only by `GET /portal/account`.\n\n**Sandbox** With `MAGMA_SANDBOX_PAYMENTS=true` checkout and payouts succeed without contacting Hubtel/Paystack, so the whole purchase flow can be exercised locally.\n\n**Setup** Run migrations 0001-0006, then `SELECT magma_provision_tenant(...)` to create a tenant with the seed plans and a default zone. Set `businessId`, `zoneId`, `zoneCode` and `planId` in the collection variables (the create requests capture IDs automatically).\n\n**Order of a purchase** checkout/guest (or checkout/auth when signed in) -> checkout status -> hotspot login, or vouchers/redeem.\n",
+    "description": "Community WiFi control plane for DataSupportApi.\n\n**Base URL** `{{baseUrl}}` (default `http://localhost:5702`).\n\n**Authentication**\n* `/admin/*` and `/internal/*` requests need the `ClientId` and `ClientSecret` headers created by the business API key service; they resolve to a `business_id`, which is the tenant scope for every query.\n* `/internal/jobs/*` requests instead send `X-Magma-Internal-Secret` (`MAGMA_INTERNAL_SECRET`).\n* `/portal/*` endpoints also require `ClientId` and `ClientSecret`; the tenant (`business_id`) is resolved from those credentials \u2014 `?business=` query parameters and body `business` fields are ignored. `POST /portal/checkout/auth` additionally requires the subscriber Bearer JWT; `GET /portal/account` accepts the PIN-issued JWT or the legacy password-login HMAC token (either must belong to the calling business).\n* `/webhooks/*` are called by the payment providers (Hubtel/Paystack) and cannot carry caller credentials; they are verified by querying the provider before anything is provisioned.\n* Exception: `POST /portal/checkout/auth` requires a subscriber Bearer JWT, issued by `POST /portal/auth/pin/login` or `POST /portal/auth/pin`. The HMAC token from the password flows is accepted only by `GET /portal/account`.\n\n**Sandbox** With `MAGMA_SANDBOX_PAYMENTS=true` checkout and payouts succeed without contacting Hubtel/Paystack, so the whole purchase flow can be exercised locally.\n\n**Setup** Run migrations 0001-0007, then `SELECT magma_provision_tenant(...)` to create a tenant with the seed plans and a default zone. Set `businessId`, `zoneId`, `zoneCode` and `planId` in the collection variables (the create requests capture IDs automatically).\n\n**Order of a purchase** checkout/guest (or checkout/auth when signed in) -> checkout status -> hotspot login, or vouchers/redeem.\n",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "item": [
@@ -146,6 +146,76 @@
           }
         },
         {
+          "name": "Create checkout - USSD (buy from USSD menu)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "ClientId",
+                "value": "{{clientId}}",
+                "type": "text"
+              },
+              {
+                "key": "ClientSecret",
+                "value": "{{clientSecret}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/magma/portal/checkout/ussd",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "magma",
+                "portal",
+                "checkout",
+                "ussd"
+              ],
+              "query": []
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"zoneId\": \"{{zoneId}}\",\n  \"planId\": \"{{planId}}\",\n  \"msisdn\": \"0244123456\",\n  \"paymentMethod\": \"MOMO_MTN\",\n  \"customerName\": \"Ama Mensah\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Server-to-server checkout for the USSD platform. `mac` is optional — the buyer is on a phone session. Pushes the Hubtel MoMo prompt to `msisdn`; the response carries `message` (e.g. 'Authorize Payment by entering PIN on your mobile device... dial *170# to resume.') for the USSD menu to read out.\n\nBuy for someone else by passing `beneficiaryMsisdn`/`beneficiaryName`: the plan is credited to the beneficiary's account (opened if missing) and they receive a welcome SMS when the purchase completes. First-time beneficiaries (and first-time USSD buyers) have no PIN yet: after provisioning, the server sets a 6-digit default PIN and SMSes it with access instructions.\n\n`beneficiaryMsisdn` works on the portal checkout endpoints too. `source` and `businessId` are server-set and never read from the body."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('successful response', function () {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([200, 201, 202, 204]);",
+                  "});",
+                  "const payload = pm.response.json();",
+                  "const data = payload.result || {};",
+                  "const id = data['intentId'];",
+                  "if (id) { pm.collectionVariables.set('intentId', id); console.log('intentId =', id); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
           "name": "Create checkout - guest (pay with phone)",
           "request": {
             "method": "POST",
@@ -195,7 +265,7 @@
                 }
               }
             },
-            "description": "Starts a purchase for a visitor with no account credentials. `msisdn` is required \u2014 the API normalises it and finds-or-creates the subscriber for that number; the customer completes their profile (full name, email) later. `zoneId` and `planId` come from the bootstrap/plans payloads; the backend resolves the matching zoneCode and planCode. In sandbox mode the intent is provisioned immediately and the response carries `intentId` plus `status: PROVISIONED`.\n\n`mac`/`ip` come from the hotspot (`$(mac)` / `$(ip)` in the login page); they bind the plan to this device."
+            "description": "Starts a purchase for a visitor with no account credentials. `msisdn` is required \u2014 the API normalises it and finds-or-creates the subscriber for that number; the customer completes their profile (full name, email) later. Pass `beneficiaryMsisdn`/`beneficiaryName` to buy for someone else — the plan is credited to the beneficiary (account opened if missing, welcome SMS with a default PIN after payment). `zoneId` and `planId` come from the bootstrap/plans payloads; the backend resolves the matching zoneCode and planCode. Non-sandbox responses carry `checkoutUrl` — redirect the buyer to it (Hubtel hosted checkout). In sandbox mode the intent is provisioned immediately and the response carries `intentId` plus `status: PROVISIONED`.\n\n`mac`/`ip` come from the hotspot (`$(mac)` / `$(ip)` in the login page); they bind the plan to this device."
           },
           "event": [
             {

@@ -4,13 +4,18 @@
 
 #include "MagmaBillingService.h"
 
+#include <bcrypt.h>
+
 #include <cmath>
 #include <iomanip>
 #include <sstream>
 
+#include "dto/DirectReceiveMoneyDto.h"
 #include "MagmaAccountRules.h"
 #include "MagmaRadiusService.h"
 #include "MagmaSettings.h"
+#include "plugins/DataSupportServicePlugin.h"
+#include "services/hubtel_api/HubtelApi.h"
 #include "services/magma_sms/MagmaSmsService.h"
 #include "MagmaSubscriberService.h"
 #include "MagmaSupport.h"
@@ -56,6 +61,17 @@ namespace data_support::services {
 
         std::string reference(const std::string &prefix) {
             return prefix + "-" + HmacUtils::randomHex(6);
+        }
+
+        // 6-digit default PIN for freshly credited accounts (no leading zero).
+        // Policy allows 4-8 digits (see MagmaAccountRules::pinProblem).
+        std::string randomDefaultPin() {
+            const auto bytes = HmacUtils::randomBytes(4);
+            uint32_t value = 0;
+            for (unsigned char byte : bytes) {
+                value = (value << 8) | byte;
+            }
+            return std::to_string(100000u + (value % 900000u));
         }
 
         std::string normaliseMsisdn(const std::string &raw) {
@@ -233,9 +249,17 @@ namespace data_support::services {
         if (dto.businessId.empty() || !isUuid(dto.businessId)) {
             co_return errorResponse("A business context is required");
         }
+        // Where the checkout originated decides how payment is started and
+        // whether a device MAC is required (USSD buyers are on a phone
+        // session, not a hotspot device). Server-set; never from the body.
+        const std::string source =
+            lowerCopy(trimCopy(dto.source)) == "ussd" ? "USSD" : "WEB";
         // The plan and zone arrive by row id; the codes are resolved below.
-        if (dto.zoneId.empty() || dto.planId.empty() || dto.mac.empty()) {
-            co_return errorResponse("zoneId, planId and mac are required");
+        if (dto.zoneId.empty() || dto.planId.empty() ||
+            (source == "WEB" && dto.mac.empty())) {
+            co_return errorResponse(source == "WEB"
+                                        ? "zoneId, planId and mac are required"
+                                        : "zoneId and planId are required");
         }
         if (!isUuid(dto.zoneId) || !isUuid(dto.planId)) {
             co_return errorResponse("zoneId and planId must be valid ids");
@@ -244,18 +268,35 @@ namespace data_support::services {
         if (authenticated && !isUuid(dto.subscriberId)) {
             co_return errorResponse("Invalid subscriber session");
         }
-        // The guest flow registers the buyer from their phone number, so one is
-        // required no matter the payment method. The authenticated flow takes
-        // identity from the JWT; the msisdn on the account is authoritative.
+        // The account flow takes identity from the JWT; the msisdn on the
+        // account is authoritative. The guest flow registers the buyer from
+        // their phone number, so one is required no matter the payment method.
         const std::string msisdn = normaliseMsisdn(dto.msisdn);
         if (!authenticated) {
             if (!data_support::utils::PhoneNumberFormatter::isValidPhoneNumber(msisdn)) {
                 co_return errorResponse("Enter a valid phone number");
             }
         }
+        // Buy-for-someone-else: the buyer (authenticated account or guest
+        // phone number) pays; the plan is credited to the beneficiary. When the
+        // beneficiary already has an account it is topped up, otherwise a fresh
+        // account is opened for them. Validated early; the comparison against
+        // the resolved payer happens after account lookup.
+        const std::string beneficiaryMsisdn = normaliseMsisdn(dto.beneficiaryMsisdn);
+        if (!dto.beneficiaryMsisdn.empty() &&
+            !data_support::utils::PhoneNumberFormatter::isValidPhoneNumber(beneficiaryMsisdn)) {
+            co_return errorResponse("Enter a valid beneficiary phone number");
+        }
+        if (source == "USSD" && msisdn.empty()) {
+            // The MoMo prompt is pushed to the payer's own number.
+            co_return errorResponse("Phone number is required");
+        }
 
-        const bool allowed = co_await magma::rateLimit(
-            "checkout:" + dto.mac, 10, 600);
+        // Device-keyed throttle only when a device exists (USSD has none); the
+        // phone number below applies to every channel.
+        const bool allowed = dto.mac.empty()
+                                 ? true
+                                 : co_await magma::rateLimit("checkout:" + dto.mac, 10, 600);
         if (!allowed) {
             co_return errorResponse("Too many checkout attempts. Please wait a few minutes.");
         }
@@ -340,18 +381,54 @@ namespace data_support::services {
                 subscriberMsisdn = msisdn;
             }
 
+            // The payer's number: whose wallet the MoMo prompt goes to. For
+            // authenticated checkouts the account's number wins over the body's.
+            const std::string payerMsisdn = subscriberMsisdn.empty() ? msisdn : subscriberMsisdn;
+            // The payer's display details (the MoMo/checkout prompt shows them);
+            // captured before the buy-for-someone-else override.
+            const std::string payerName = subscriberName;
+            const std::string payerEmail = subscriberEmail;
+
+            // Buy-for-someone-else: resolve (or open) the beneficiary account
+            // the plan will be credited to. The payer keeps their own money and
+            // identity; the credited account is what lands on the intent.
+            const bool buyForSomeoneElse =
+                !beneficiaryMsisdn.empty() && beneficiaryMsisdn != payerMsisdn;
+            if (buyForSomeoneElse) {
+                auto rows = co_await db->execSqlCoro(
+                    "SELECT id, status FROM magma_subscribers "
+                    "WHERE business_id=$1 AND msisdn=$2 LIMIT 1",
+                    businessId, beneficiaryMsisdn);
+                if (!rows.empty()) {
+                    if (rows[0]["status"].as<std::string>() != "ACTIVE") {
+                        co_return errorResponse(
+                            "The beneficiary's account is suspended. Contact support.");
+                    }
+                    subscriberId = rows[0]["id"].as<std::string>();
+                } else {
+                    subscriberId = co_await subscribers_.ensureSubscriber(
+                        businessId, beneficiaryMsisdn, dto.beneficiaryName, "", zoneId);
+                    if (subscriberId.empty()) {
+                        co_return errorResponse("Unable to create the beneficiary account");
+                    }
+                }
+                subscriberMsisdn = beneficiaryMsisdn;
+                // The credited account's display details come from the DB at
+                // provisioning time; the payer prompt already captured its own.
+            }
+
             const std::string intentId = newId();
             const std::string transactionId = newId();
             const std::string internalReference = reference("MG");
-            const std::string provider = MagmaPayService::providerFor(dto.paymentMethod);
+            const std::string provider = "HUBTEL";
 
             co_await db->execSqlCoro(
                 "INSERT INTO magma_checkout_intents (id, business_id, zone_id, plan_id, mac_address, "
-                "ip_address, msisdn, subscriber_id, transaction_id, status, expires_at) "
-                "VALUES ($1,$2,$3,$4,$5::macaddr, NULLIF($6,'')::inet, NULLIF($7,''), $8,$9,'NEW', "
-                "now() + ($10 * interval '1 second'))",
+                "ip_address, msisdn, subscriber_id, transaction_id, status, source, expires_at) "
+                "VALUES ($1,$2,$3,$4,NULLIF($5,'')::macaddr, NULLIF($6,'')::inet, NULLIF($7,''), $8,$9,'NEW', $10, "
+                "now() + ($11 * interval '1 second'))",
                 intentId, businessId, zoneId, planId, dto.mac, dto.ip, subscriberMsisdn, subscriberId,
-                transactionId, sqlInt(MagmaSettings::instance().checkoutTtlSeconds));
+                transactionId, source, sqlInt(MagmaSettings::instance().checkoutTtlSeconds));
 
             const bool taxInclusive = planRows[0]["tax_inclusive"].isNull()
                                           ? true
@@ -363,22 +440,69 @@ namespace data_support::services {
                 "status, payer_msisdn) VALUES ($1,$2,$3,'BUNDLE',$4,$5,$6,$7,$8,$9,$10,'PENDING',$11)",
                 transactionId, businessId, subscriberId, price, tax.tax, tax.net,
                 toJsonString(tax.breakdown), dto.paymentMethod, provider, internalReference,
-                subscriberMsisdn);
+                payerMsisdn);
 
             const std::string callbackUrl =
                 MagmaSettings::instance().portalBaseUrl + "/api/v1/magma/webhooks/" +
                 lowerCopy(provider) + "/checkout";
 
+            // Kick off payment. Either way the caller learns how the buyer is
+            // expected to pay:
+            //   WEB  — Hubtel hosted checkout; the response carries the URL the
+            //          frontend redirects to (handles MoMo and card alike).
+            //   USSD — Hubtel direct receive money; the response carries the
+            //          prompt message the USSD menu reads out ("Approve the
+            //          prompt... dial *170# to resume").
+            const std::string planName = planRows[0]["name"].as<std::string>();
             PaymentInitiation payment;
-            if (lowerCopy(dto.paymentMethod) == "card") {
-                payment = co_await payments_.initiateCard(businessId, subscriberEmail, price,
-                                                          internalReference, callbackUrl);
+            if (MagmaSettings::instance().sandboxPayments) {
+                payment.success = true;
+                payment.provider = "SANDBOX";
+                payment.providerReference = "SBX-" + internalReference;
+                payment.instruction = "Sandbox payment auto-approved";
+                payment.message = "Sandbox mode: payment approved without contacting Hubtel";
+                payment.targetUrl = "";
+            } else if (source == "USSD") {
+                auto plugin = drogon::app().getPlugin<data_support::plugins::DataSupportServicePlugin>();
+                auto &hubtel = plugin->getHubtelApi();
+                const std::string channel = MagmaPayService::normaliseChannel(dto.paymentMethod);
+                dto::DirectReceiveMoneyDto receiveDto;
+                receiveDto.setCustomerName(payerName.empty() ? "MagmaNet Customer" : payerName);
+                receiveDto.setCustomerMsisdn(payerMsisdn);
+                receiveDto.setCustomerEmail(payerEmail.empty() ? "customer@magmanet.gh" : payerEmail);
+                receiveDto.setAmount(price);
+                receiveDto.setPrimaryCallbackUrl(callbackUrl);
+                receiveDto.setDescription("MagmaNet " + planName);
+                receiveDto.setProvider(channel);
+                receiveDto.setChannel(channel);
+                receiveDto.setClientReference(internalReference);
+                auto hb = co_await hubtel.initializeDirectReceiveMoney(businessId, receiveDto);
+                payment.provider = "HUBTEL";
+                payment.providerReference = internalReference;
+                payment.success = (hb.code == 0);
+                payment.instruction = hb.message;
+                payment.message = hb.message;
             } else {
-                payment = co_await payments_.initiateMomo(businessId, subscriberMsisdn, subscriberName,
-                                                          dto.paymentMethod, price,
-                                                          internalReference, "MagmaNet " +
-                                                              planRows[0]["name"].as<std::string>(),
-                                                          callbackUrl);
+                auto plugin = drogon::app().getPlugin<data_support::plugins::DataSupportServicePlugin>();
+                auto &hubtel = plugin->getHubtelApi();
+                dto::HubtelWebCheckoutDto checkoutDto;
+                checkoutDto.phoneNo = payerMsisdn;
+                checkoutDto.totalAmount = price;
+                checkoutDto.description = "MagmaNet " + planName;
+                checkoutDto.callbackUrl = callbackUrl;
+                // Where the buyer lands after Hubtel is done. The portal SPA
+                // should route ?payment=complete|cancelled to a result page;
+                // until then the portal home is a safe landing.
+                checkoutDto.returnUrl = MagmaSettings::instance().portalBaseUrl + "/?payment=complete";
+                checkoutDto.cancellationUrl = MagmaSettings::instance().portalBaseUrl + "/?payment=cancelled";
+                checkoutDto.clientReference = internalReference;
+                auto hb = co_await hubtel.initializeWebCheckout(businessId, checkoutDto);
+                payment.provider = "HUBTEL";
+                payment.providerReference = internalReference;
+                payment.success = (hb.code == 0 && !hb.checkoutUrl.empty());
+                payment.targetUrl = hb.checkoutUrl;
+                payment.instruction = "Complete the payment on the Hubtel checkout page.";
+                payment.message = hb.message;
             }
 
             if (!payment.success) {
@@ -416,6 +540,15 @@ namespace data_support::services {
             result["providerReference"] = payment.providerReference;
             result["instruction"] = payment.instruction;
             result["targetUrl"] = payment.targetUrl;
+            result["source"] = source;
+            if (source == "USSD") {
+                // The USSD menu reads this message out to the caller.
+                result["message"] = payment.message;
+                result["channel"] = MagmaPayService::normaliseChannel(dto.paymentMethod);
+            } else {
+                // The web frontend redirects the buyer to this URL.
+                result["checkoutUrl"] = payment.targetUrl;
+            }
             result["sandbox"] = MagmaSettings::instance().sandboxPayments;
 
             // Sandbox: settle immediately so the portal flow can be exercised end to end.
@@ -447,7 +580,7 @@ namespace data_support::services {
             // revealing whether the id exists. `$2=''` means "unscoped" for the
             // internal payment-completion path; the text comparison stays valid.
             auto rows = co_await db->execSqlCoro(
-                "SELECT i.id, i.status, i.expires_at, i.mac_address, i.login_attempts, "
+                "SELECT i.id, i.status, i.expires_at, i.mac_address, i.login_attempts, i.source, "
                 "t.status AS payment_status, t.amount, t.provider, t.internal_reference, "
                 "s.id AS subscription_id, s.status AS subscription_status, s.expires_at AS subscription_expires, "
                 "s.used_mb, s.purchased_mb, s.used_seconds, s.purchased_minutes, p.name AS plan_name, "
@@ -502,10 +635,14 @@ namespace data_support::services {
             const std::string mac = intent["mac_address"].as<std::string>();
 
             auto txRows = co_await db->execSqlCoro(
-                "SELECT amount FROM magma_transactions WHERE id=$1", transactionId);
+                "SELECT amount, payer_msisdn FROM magma_transactions WHERE id=$1", transactionId);
             const double amount = txRows.empty()
                                       ? 0
                                       : std::stod(txRows[0]["amount"].as<std::string>());
+            const std::string payerMsisdn =
+                txRows.empty() || txRows[0]["payer_msisdn"].isNull()
+                    ? ""
+                    : normaliseMsisdn(txRows[0]["payer_msisdn"].as<std::string>());
 
             const std::string subscriptionId = co_await createPaidSubscription(
                 businessId, subscriberId, planId, zoneId, transactionId, "", "", amount);
@@ -524,8 +661,62 @@ namespace data_support::services {
 
             co_await ensureSubscribedTransaction(transactionId, subscriptionId);
 
+            // Who the bundle was credited to (the intent's subscriber) and
+            // whether the payer is the same person. Buy-for-someone-else
+            // purchases must not pin the buyer's hotspot device to the
+            // beneficiary's account.
+            std::string creditedMsisdn, creditedName;
+            bool creditedHasPassword = false, creditedHasPin = false;
+            auto whoRows = co_await db->execSqlCoro(
+                "SELECT msisdn, full_name, password_hash, pin_hash "
+                "FROM magma_subscribers WHERE id=$1", subscriberId);
+            if (!whoRows.empty()) {
+                creditedMsisdn = whoRows[0]["msisdn"].isNull()
+                                     ? ""
+                                     : normaliseMsisdn(whoRows[0]["msisdn"].as<std::string>());
+                creditedName = whoRows[0]["full_name"].isNull()
+                                   ? ""
+                                   : whoRows[0]["full_name"].as<std::string>();
+                creditedHasPassword = !whoRows[0]["password_hash"].isNull();
+                creditedHasPin = !whoRows[0]["pin_hash"].isNull();
+            }
+            const bool buyForSomeoneElse =
+                !payerMsisdn.empty() && !creditedMsisdn.empty() && payerMsisdn != creditedMsisdn;
+
             if (!mac.empty()) {
-                co_await subscribers_.bindDevice(businessId, subscriberId, mac);
+                if (!buyForSomeoneElse) {
+                    co_await subscribers_.bindDevice(businessId, subscriberId, mac);
+                }
+                // Buy-for-someone-else: the beneficiary's device binds on
+                // their first RADIUS login instead.
+            }
+
+            // An account with no password and no PIN cannot sign in. Give it a
+            // default PIN and SMS it with access instructions — this covers
+            // fresh buy-for-someone-else beneficiaries and first-time buyers
+            // alike (most first-time USSD buyers).
+            if (!creditedHasPassword && !creditedHasPin && !creditedMsisdn.empty()) {
+                try {
+                    const std::string pin = randomDefaultPin();
+                    co_await db->execSqlCoro(
+                        "UPDATE magma_subscribers SET pin_hash=$2, pin_set_at=now(), "
+                        "updated_at=now() WHERE id=$1",
+                        subscriberId, bcrypt::generateHash(pin, 8));
+                    const bool viaUssd = !intent["source"].isNull() &&
+                                         lowerCopy(intent["source"].as<std::string>()) == "ussd";
+                    const std::string how =
+                        viaUssd ? "Dial *714# to access the network"
+                                : "Visit " + MagmaSettings::instance().portalBaseUrl + " and sign in";
+                    const std::string greeting =
+                        creditedName.empty() ? "Welcome! " : "Welcome, " + creditedName + "! ";
+                    co_await sms_.send(businessId, creditedMsisdn,
+                                       greeting + "Your MagmaNet plan is ready. " + how +
+                                           " with your phone number " + creditedMsisdn +
+                                           " and PIN " + pin +
+                                           ". Change the PIN after your first login.");
+                } catch (const std::exception &e) {
+                    LOG_ERROR << "[MagmaNet] default PIN onboarding error: " << e.what();
+                }
             }
 
             if (rawCallback.isObject() && !rawCallback.empty()) {
