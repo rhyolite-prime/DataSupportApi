@@ -149,6 +149,7 @@ Per-tenant payment credentials live in `business_accounts.configuration_data`:
 {
   "HubtelPaymentApi": {"ApiIdOrUsername": "...", "ApiKeyOrPassword": "...", "PosSalesAccountId": "..."},
   "HubtelSmsApi":     {"ApiIdOrUsername": "...", "ApiKeyOrPassword": "...", "SenderId": "MagmaNet"},
+  "RhyoliteSmsApi":   {"BaseUrl": "https://sms-api.rhyoliteprime.com", "ApiKey": "...", "DeviceId": "...", "SimSlot": 2, "Ttl": 3600},
   "PaystackApi":      {"ApiKey": "sk_live_..."}
 }
 ```

@@ -92,6 +92,8 @@ BEGIN
                 '{"ApiIdOrUsername":"","ApiKeyOrPassword":"","PosSalesAccountId":"","CallbackUrl":""}'::jsonb),
             'HubtelSmsApi', COALESCE(configuration_data->'HubtelSmsApi',
                 '{"ApiIdOrUsername":"","ApiKeyOrPassword":"","SenderId":"MagmaNet"}'::jsonb),
+            'RhyoliteSmsApi', COALESCE(configuration_data->'RhyoliteSmsApi',
+                '{"BaseUrl":"https://sms-api.rhyoliteprime.com","ApiKey":"","DeviceId":"","SimSlot":1,"Ttl":3600}'::jsonb),
             'PaystackApi', COALESCE(configuration_data->'PaystackApi',
                 '{"ApiKey":"","CallbackUrl":""}'::jsonb)
         )
