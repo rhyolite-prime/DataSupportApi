@@ -81,6 +81,10 @@ const std::string MagmaSubscribers::Cols::_otp_expires_at = "\"otp_expires_at\""
 
 const std::string MagmaSubscribers::Cols::_otp_attempts = "\"otp_attempts\"";
 
+const std::string MagmaSubscribers::Cols::_pin_hash = "\"pin_hash\"";
+
+const std::string MagmaSubscribers::Cols::_pin_set_at = "\"pin_set_at\"";
+
 
 const std::string MagmaSubscribers::primaryKeyName = "id";
 
@@ -119,7 +123,9 @@ const std::vector<typename MagmaSubscribers::MetaData> MagmaSubscribers::metaDat
 {"locked_until","::trantor::Date","timestamp with time zone",0,0,0,0},
 {"otp_hash","std::string","text",0,0,0,0},
 {"otp_expires_at","::trantor::Date","timestamp with time zone",0,0,0,0},
-{"otp_attempts","short","smallint",2,0,0,1}
+{"otp_attempts","short","smallint",2,0,0,1},
+{"pin_hash","std::string","text",0,0,0,0},
+{"pin_set_at","::trantor::Date","timestamp with time zone",0,0,0,0}
 
 };
 const std::string &MagmaSubscribers::getColumnName(size_t index) noexcept(false)
@@ -478,11 +484,42 @@ MagmaSubscribers::MagmaSubscribers(const Row &r, const ssize_t indexOffset) noex
 
         }
 
+        if(!r["pin_hash"].isNull())
+        {
+
+            pinHash_=std::make_shared<std::string>(r["pin_hash"].as<std::string>());
+
+        }
+
+        if(!r["pin_set_at"].isNull())
+        {
+            auto timeStr = r["pin_set_at"].as<std::string>();
+            struct tm stm;
+            memset(&stm,0,sizeof(stm));
+            stm.tm_isdst = -1;
+            auto p = strptime(timeStr.c_str(),"%Y-%m-%d %H:%M:%S",&stm);
+            time_t t = mktime(&stm);
+            size_t decimalNum = 0;
+            if(p)
+            {
+                if(*p=='.')
+                {
+                    std::string decimals(p+1,&timeStr[timeStr.length()]);
+                    while(decimals.length()<6)
+                    {
+                        decimals += "0";
+                    }
+                    decimalNum = (size_t)atol(decimals.c_str());
+                }
+                pinSetAt_=std::make_shared<::trantor::Date>(t*1000000+decimalNum);
+            }
+        }
+
     }
     else
     {
         size_t offset = (size_t)indexOffset;
-        if(offset + 30 > r.size())
+        if(offset + 32 > r.size())
         {
             LOG_FATAL << "Invalid SQL result for this model";
             return;
@@ -865,13 +902,46 @@ MagmaSubscribers::MagmaSubscribers(const Row &r, const ssize_t indexOffset) noex
 
         }
 
+        index = offset + 30;
+        if(!r[index].isNull())
+        {
+
+            pinHash_=std::make_shared<std::string>(r[index].as<std::string>());
+
+        }
+
+        index = offset + 31;
+        if(!r[index].isNull())
+        {
+            auto timeStr = r[index].as<std::string>();
+            struct tm stm;
+            memset(&stm,0,sizeof(stm));
+            stm.tm_isdst = -1;
+            auto p = strptime(timeStr.c_str(),"%Y-%m-%d %H:%M:%S",&stm);
+            time_t t = mktime(&stm);
+            size_t decimalNum = 0;
+            if(p)
+            {
+                if(*p=='.')
+                {
+                    std::string decimals(p+1,&timeStr[timeStr.length()]);
+                    while(decimals.length()<6)
+                    {
+                        decimals += "0";
+                    }
+                    decimalNum = (size_t)atol(decimals.c_str());
+                }
+                pinSetAt_=std::make_shared<::trantor::Date>(t*1000000+decimalNum);
+            }
+        }
+
     }
 
 }
 
 MagmaSubscribers::MagmaSubscribers(const Json::Value &pJson, const std::vector<std::string> &pMasqueradingVector) noexcept(false)
 {
-    if(pMasqueradingVector.size() != 30)
+    if(pMasqueradingVector.size() != 32)
     {
         LOG_ERROR << "Bad masquerading vector";
         return;
@@ -1296,6 +1366,43 @@ MagmaSubscribers::MagmaSubscribers(const Json::Value &pJson, const std::vector<s
         if(!pJson[pMasqueradingVector[29]].isNull())
         {
             otpAttempts_=std::make_shared<short>((short)pJson[pMasqueradingVector[29]].asInt64());
+        }
+    }
+
+    if(!pMasqueradingVector[30].empty() && pJson.isMember(pMasqueradingVector[30]))
+    {
+        dirtyFlag_[30] = true;
+        if(!pJson[pMasqueradingVector[30]].isNull())
+        {
+            pinHash_=std::make_shared<std::string>(pJson[pMasqueradingVector[30]].asString());
+        }
+    }
+
+    if(!pMasqueradingVector[31].empty() && pJson.isMember(pMasqueradingVector[31]))
+    {
+        dirtyFlag_[31] = true;
+        if(!pJson[pMasqueradingVector[31]].isNull())
+        {
+            auto timeStr = pJson[pMasqueradingVector[31]].asString();
+            struct tm stm;
+            memset(&stm,0,sizeof(stm));
+            stm.tm_isdst = -1;
+            auto p = strptime(timeStr.c_str(),"%Y-%m-%d %H:%M:%S",&stm);
+            time_t t = mktime(&stm);
+            size_t decimalNum = 0;
+            if(p)
+            {
+                if(*p=='.')
+                {
+                    std::string decimals(p+1,&timeStr[timeStr.length()]);
+                    while(decimals.length()<6)
+                    {
+                        decimals += "0";
+                    }
+                    decimalNum = (size_t)atol(decimals.c_str());
+                }
+                pinSetAt_=std::make_shared<::trantor::Date>(t*1000000+decimalNum);
+            }
         }
     }
 
@@ -1726,12 +1833,49 @@ MagmaSubscribers::MagmaSubscribers(const Json::Value &pJson) noexcept(false)
         }
     }
 
+    if(pJson.isMember("pin_hash"))
+    {
+        dirtyFlag_[30]=true;
+        if(!pJson["pin_hash"].isNull())
+        {
+            pinHash_=std::make_shared<std::string>(pJson["pin_hash"].asString());
+        }
+    }
+
+    if(pJson.isMember("pin_set_at"))
+    {
+        dirtyFlag_[31]=true;
+        if(!pJson["pin_set_at"].isNull())
+        {
+            auto timeStr = pJson["pin_set_at"].asString();
+            struct tm stm;
+            memset(&stm,0,sizeof(stm));
+            stm.tm_isdst = -1;
+            auto p = strptime(timeStr.c_str(),"%Y-%m-%d %H:%M:%S",&stm);
+            time_t t = mktime(&stm);
+            size_t decimalNum = 0;
+            if(p)
+            {
+                if(*p=='.')
+                {
+                    std::string decimals(p+1,&timeStr[timeStr.length()]);
+                    while(decimals.length()<6)
+                    {
+                        decimals += "0";
+                    }
+                    decimalNum = (size_t)atol(decimals.c_str());
+                }
+                pinSetAt_=std::make_shared<::trantor::Date>(t*1000000+decimalNum);
+            }
+        }
+    }
+
 }
 
 void MagmaSubscribers::updateByMasqueradedJson(const Json::Value &pJson,
                                             const std::vector<std::string> &pMasqueradingVector) noexcept(false)
 {
-    if(pMasqueradingVector.size() != 30)
+    if(pMasqueradingVector.size() != 32)
     {
         LOG_ERROR << "Bad masquerading vector";
         return;
@@ -2158,6 +2302,43 @@ void MagmaSubscribers::updateByMasqueradedJson(const Json::Value &pJson,
         }
     }
 
+    if(!pMasqueradingVector[30].empty() && pJson.isMember(pMasqueradingVector[30]))
+    {
+        dirtyFlag_[30] = true;
+        if(!pJson[pMasqueradingVector[30]].isNull())
+        {
+            pinHash_=std::make_shared<std::string>(pJson[pMasqueradingVector[30]].asString());
+        }
+    }
+
+    if(!pMasqueradingVector[31].empty() && pJson.isMember(pMasqueradingVector[31]))
+    {
+        dirtyFlag_[31] = true;
+        if(!pJson[pMasqueradingVector[31]].isNull())
+        {
+            auto timeStr = pJson[pMasqueradingVector[31]].asString();
+            struct tm stm;
+            memset(&stm,0,sizeof(stm));
+            stm.tm_isdst = -1;
+            auto p = strptime(timeStr.c_str(),"%Y-%m-%d %H:%M:%S",&stm);
+            time_t t = mktime(&stm);
+            size_t decimalNum = 0;
+            if(p)
+            {
+                if(*p=='.')
+                {
+                    std::string decimals(p+1,&timeStr[timeStr.length()]);
+                    while(decimals.length()<6)
+                    {
+                        decimals += "0";
+                    }
+                    decimalNum = (size_t)atol(decimals.c_str());
+                }
+                pinSetAt_=std::make_shared<::trantor::Date>(t*1000000+decimalNum);
+            }
+        }
+    }
+
 }
 
 void MagmaSubscribers::updateByJson(const Json::Value &pJson) noexcept(false)
@@ -2581,6 +2762,43 @@ void MagmaSubscribers::updateByJson(const Json::Value &pJson) noexcept(false)
         if(!pJson["otp_attempts"].isNull())
         {
             otpAttempts_=std::make_shared<short>((short)pJson["otp_attempts"].asInt64());
+        }
+    }
+
+    if(pJson.isMember("pin_hash"))
+    {
+        dirtyFlag_[30] = true;
+        if(!pJson["pin_hash"].isNull())
+        {
+            pinHash_=std::make_shared<std::string>(pJson["pin_hash"].asString());
+        }
+    }
+
+    if(pJson.isMember("pin_set_at"))
+    {
+        dirtyFlag_[31] = true;
+        if(!pJson["pin_set_at"].isNull())
+        {
+            auto timeStr = pJson["pin_set_at"].asString();
+            struct tm stm;
+            memset(&stm,0,sizeof(stm));
+            stm.tm_isdst = -1;
+            auto p = strptime(timeStr.c_str(),"%Y-%m-%d %H:%M:%S",&stm);
+            time_t t = mktime(&stm);
+            size_t decimalNum = 0;
+            if(p)
+            {
+                if(*p=='.')
+                {
+                    std::string decimals(p+1,&timeStr[timeStr.length()]);
+                    while(decimals.length()<6)
+                    {
+                        decimals += "0";
+                    }
+                    decimalNum = (size_t)atol(decimals.c_str());
+                }
+                pinSetAt_=std::make_shared<::trantor::Date>(t*1000000+decimalNum);
+            }
         }
     }
 
@@ -3301,6 +3519,55 @@ void MagmaSubscribers::setOtpAttempts(const short &pOtpAttempts) noexcept
     dirtyFlag_[29] = true;
 }
 
+const std::string &MagmaSubscribers::getValueOfPinHash() const noexcept
+{
+    static const std::string defaultValue = std::string();
+    if(pinHash_)
+        return *pinHash_;
+    return defaultValue;
+}
+const std::shared_ptr<std::string> &MagmaSubscribers::getPinHash() const noexcept
+{
+    return pinHash_;
+}
+void MagmaSubscribers::setPinHash(const std::string &pPinHash) noexcept
+{
+    pinHash_ = std::make_shared<std::string>(pPinHash);
+    dirtyFlag_[30] = true;
+}
+void MagmaSubscribers::setPinHash(std::string &&pPinHash) noexcept
+{
+    pinHash_ = std::make_shared<std::string>(std::move(pPinHash));
+    dirtyFlag_[30] = true;
+}
+void MagmaSubscribers::setPinHashToNull() noexcept
+{
+    pinHash_.reset();
+    dirtyFlag_[30] = true;
+}
+
+const ::trantor::Date &MagmaSubscribers::getValueOfPinSetAt() const noexcept
+{
+    static const ::trantor::Date defaultValue = ::trantor::Date();
+    if(pinSetAt_)
+        return *pinSetAt_;
+    return defaultValue;
+}
+const std::shared_ptr<::trantor::Date> &MagmaSubscribers::getPinSetAt() const noexcept
+{
+    return pinSetAt_;
+}
+void MagmaSubscribers::setPinSetAt(const ::trantor::Date &pPinSetAt) noexcept
+{
+    pinSetAt_ = std::make_shared<::trantor::Date>(pPinSetAt);
+    dirtyFlag_[31] = true;
+}
+void MagmaSubscribers::setPinSetAtToNull() noexcept
+{
+    pinSetAt_.reset();
+    dirtyFlag_[31] = true;
+}
+
 void MagmaSubscribers::updateId(const uint64_t id)
 {
 }
@@ -3338,7 +3605,9 @@ const std::vector<std::string> &MagmaSubscribers::insertColumns() noexcept
         "locked_until",
         "otp_hash",
         "otp_expires_at",
-        "otp_attempts"
+        "otp_attempts",
+        "pin_hash",
+        "pin_set_at"
 
     };
     return inCols;
@@ -3707,6 +3976,30 @@ void MagmaSubscribers::outputArgs(drogon::orm::internal::SqlBinder &binder) cons
         }
     }
 
+    if(dirtyFlag_[30])
+    {
+        if(getPinHash())
+        {
+            binder << getValueOfPinHash();
+        }
+        else
+        {
+            binder << nullptr;
+        }
+    }
+
+    if(dirtyFlag_[31])
+    {
+        if(getPinSetAt())
+        {
+            binder << getValueOfPinSetAt();
+        }
+        else
+        {
+            binder << nullptr;
+        }
+    }
+
 }
 
 const std::vector<std::string> MagmaSubscribers::updateColumns() const
@@ -3861,6 +4154,16 @@ const std::vector<std::string> MagmaSubscribers::updateColumns() const
     if(dirtyFlag_[29])
     {
         ret.push_back(getColumnName(29));
+    }
+
+    if(dirtyFlag_[30])
+    {
+        ret.push_back(getColumnName(30));
+    }
+
+    if(dirtyFlag_[31])
+    {
+        ret.push_back(getColumnName(31));
     }
 
     return ret;
@@ -4229,6 +4532,30 @@ void MagmaSubscribers::updateArgs(drogon::orm::internal::SqlBinder &binder) cons
         }
     }
 
+    if(dirtyFlag_[30])
+    {
+        if(getPinHash())
+        {
+            binder << getValueOfPinHash();
+        }
+        else
+        {
+            binder << nullptr;
+        }
+    }
+
+    if(dirtyFlag_[31])
+    {
+        if(getPinSetAt())
+        {
+            binder << getValueOfPinSetAt();
+        }
+        else
+        {
+            binder << nullptr;
+        }
+    }
+
 }
 Json::Value MagmaSubscribers::toJson() const
 {
@@ -4564,6 +4891,28 @@ Json::Value MagmaSubscribers::toJson() const
         ret["otp_attempts"]=Json::Value();
     }
 
+    if(getPinHash())
+    {
+
+        ret["pin_hash"]=getValueOfPinHash();
+
+    }
+    else
+    {
+        ret["pin_hash"]=Json::Value();
+    }
+
+    if(getPinSetAt())
+    {
+
+        ret["pin_set_at"]=getPinSetAt()->toDbStringLocal();
+
+    }
+    else
+    {
+        ret["pin_set_at"]=Json::Value();
+    }
+
     return ret;
 }
 
@@ -4576,7 +4925,7 @@ Json::Value MagmaSubscribers::toMasqueradedJson(
     const std::vector<std::string> &pMasqueradingVector) const
 {
     Json::Value ret;
-    if(pMasqueradingVector.size() == 30)
+    if(pMasqueradingVector.size() == 32)
     {
 
         if(!pMasqueradingVector[0].empty())
@@ -4999,6 +5348,34 @@ Json::Value MagmaSubscribers::toMasqueradedJson(
             }
         }
 
+        if(!pMasqueradingVector[30].empty())
+        {
+            if(getPinHash())
+            {
+
+                ret[pMasqueradingVector[30]]=getValueOfPinHash();
+
+            }
+            else
+            {
+                ret[pMasqueradingVector[30]]=Json::Value();
+            }
+        }
+
+        if(!pMasqueradingVector[31].empty())
+        {
+            if(getPinSetAt())
+            {
+
+                ret[pMasqueradingVector[31]]=getPinSetAt()->toDbStringLocal();
+
+            }
+            else
+            {
+                ret[pMasqueradingVector[31]]=Json::Value();
+            }
+        }
+
         return ret;
     }
     LOG_ERROR << "Masquerade failed";
@@ -5333,6 +5710,28 @@ Json::Value MagmaSubscribers::toMasqueradedJson(
         ret["otp_attempts"]=Json::Value();
     }
 
+    if(getPinHash())
+    {
+
+        ret["pin_hash"]=getValueOfPinHash();
+
+    }
+    else
+    {
+        ret["pin_hash"]=Json::Value();
+    }
+
+    if(getPinSetAt())
+    {
+
+        ret["pin_set_at"]=getPinSetAt()->toDbStringLocal();
+
+    }
+    else
+    {
+        ret["pin_set_at"]=Json::Value();
+    }
+
     return ret;
 }
 
@@ -5531,13 +5930,25 @@ bool MagmaSubscribers::validateJsonForCreation(const Json::Value &pJson, std::st
             return false;
     }
 
+    if(pJson.isMember("pin_hash"))
+    {
+        if(!validJsonOfField(30, "pin_hash", pJson["pin_hash"], err, true))
+            return false;
+    }
+
+    if(pJson.isMember("pin_set_at"))
+    {
+        if(!validJsonOfField(31, "pin_set_at", pJson["pin_set_at"], err, true))
+            return false;
+    }
+
     return true;
 }
 bool MagmaSubscribers::validateMasqueradedJsonForCreation(const Json::Value &pJson,
                                                           const std::vector<std::string> &pMasqueradingVector,
                                                           std::string &err)
 {
-    if(pMasqueradingVector.size() != 30)
+    if(pMasqueradingVector.size() != 32)
     {
         err = "Bad masquerading vector";
         return false;
@@ -5856,6 +6267,26 @@ bool MagmaSubscribers::validateMasqueradedJsonForCreation(const Json::Value &pJs
 
       }
 
+      if(!pMasqueradingVector[30].empty())
+      {
+          if(pJson.isMember(pMasqueradingVector[30]))
+          {
+              if(!validJsonOfField(30, pMasqueradingVector[30], pJson[pMasqueradingVector[30]], err, true))
+                  return false;
+          }
+
+      }
+
+      if(!pMasqueradingVector[31].empty())
+      {
+          if(pJson.isMember(pMasqueradingVector[31]))
+          {
+              if(!validJsonOfField(31, pMasqueradingVector[31], pJson[pMasqueradingVector[31]], err, true))
+                  return false;
+          }
+
+      }
+
     }
     catch(const Json::LogicError &e)
     {
@@ -6053,13 +6484,25 @@ bool MagmaSubscribers::validateJsonForUpdate(const Json::Value &pJson, std::stri
             return false;
     }
 
+    if(pJson.isMember("pin_hash"))
+    {
+        if(!validJsonOfField(30, "pin_hash", pJson["pin_hash"], err, false))
+            return false;
+    }
+
+    if(pJson.isMember("pin_set_at"))
+    {
+        if(!validJsonOfField(31, "pin_set_at", pJson["pin_set_at"], err, false))
+            return false;
+    }
+
     return true;
 }
 bool MagmaSubscribers::validateMasqueradedJsonForUpdate(const Json::Value &pJson,
                                                         const std::vector<std::string> &pMasqueradingVector,
                                                         std::string &err)
 {
-    if(pMasqueradingVector.size() != 30)
+    if(pMasqueradingVector.size() != 32)
     {
         err = "Bad masquerading vector";
         return false;
@@ -6249,6 +6692,18 @@ bool MagmaSubscribers::validateMasqueradedJsonForUpdate(const Json::Value &pJson
       if(!pMasqueradingVector[29].empty() && pJson.isMember(pMasqueradingVector[29]))
       {
           if(!validJsonOfField(29, pMasqueradingVector[29], pJson[pMasqueradingVector[29]], err, false))
+              return false;
+      }
+
+      if(!pMasqueradingVector[30].empty() && pJson.isMember(pMasqueradingVector[30]))
+      {
+          if(!validJsonOfField(30, pMasqueradingVector[30], pJson[pMasqueradingVector[30]], err, false))
+              return false;
+      }
+
+      if(!pMasqueradingVector[31].empty() && pJson.isMember(pMasqueradingVector[31]))
+      {
+          if(!validJsonOfField(31, pMasqueradingVector[31], pJson[pMasqueradingVector[31]], err, false))
               return false;
       }
 
@@ -6802,6 +7257,36 @@ bool MagmaSubscribers::validJsonOfField(size_t index,
             }
 
             if(!pJson.isInt())
+            {
+                err="Type error in the "+fieldName+" field";
+                return false;
+            }
+
+            break;
+
+        case 30:
+
+            if(pJson.isNull())
+            {
+                return true;
+            }
+
+            if(!pJson.isString())
+            {
+                err="Type error in the "+fieldName+" field";
+                return false;
+            }
+
+            break;
+
+        case 31:
+
+            if(pJson.isNull())
+            {
+                return true;
+            }
+
+            if(!pJson.isString())
             {
                 err="Type error in the "+fieldName+" field";
                 return false;

@@ -79,6 +79,8 @@ class MagmaSubscribers
         static const std::string _otp_hash;
         static const std::string _otp_expires_at;
         static const std::string _otp_attempts;
+        static const std::string _pin_hash;
+        static const std::string _pin_set_at;
 
     };
 
@@ -415,9 +417,28 @@ class MagmaSubscribers
     ///Set the value of the column otp_attempts
     void setOtpAttempts(const short &pOtpAttempts) noexcept;
 
+    /**  For column pin_hash  */
+    ///Get the value of the column pin_hash, returns the default value if the column is null
+    const std::string &getValueOfPinHash() const noexcept;
+    ///Return a shared_ptr object pointing to the column const value, or an empty shared_ptr object if the column is null
+    const std::shared_ptr<std::string> &getPinHash() const noexcept;
+    ///Set the value of the column pin_hash
+    void setPinHash(const std::string &pPinHash) noexcept;
+    void setPinHash(std::string &&pPinHash) noexcept;
+    void setPinHashToNull() noexcept;
+
+    /**  For column pin_set_at  */
+    ///Get the value of the column pin_set_at, returns the default value if the column is null
+    const ::trantor::Date &getValueOfPinSetAt() const noexcept;
+    ///Return a shared_ptr object pointing to the column const value, or an empty shared_ptr object if the column is null
+    const std::shared_ptr<::trantor::Date> &getPinSetAt() const noexcept;
+    ///Set the value of the column pin_set_at
+    void setPinSetAt(const ::trantor::Date &pPinSetAt) noexcept;
+    void setPinSetAtToNull() noexcept;
 
 
-    static size_t getColumnNumber() noexcept {  return 30;  }
+
+    static size_t getColumnNumber() noexcept {  return 32;  }
     static const std::string &getColumnName(size_t index) noexcept(false);
 
     Json::Value toJson() const;
@@ -475,6 +496,8 @@ class MagmaSubscribers
     std::shared_ptr<std::string> otpHash_;
     std::shared_ptr<::trantor::Date> otpExpiresAt_;
     std::shared_ptr<short> otpAttempts_;
+    std::shared_ptr<std::string> pinHash_;
+    std::shared_ptr<::trantor::Date> pinSetAt_;
 
     struct MetaData
     {
@@ -487,7 +510,7 @@ class MagmaSubscribers
         const bool notNull_;
     };
     static const std::vector<MetaData> metaData_;
-    bool dirtyFlag_[30]={ false };
+    bool dirtyFlag_[32]={ false };
   public:
     static const std::string &sqlForFindingByPrimaryKey()
     {
@@ -699,6 +722,18 @@ class MagmaSubscribers
         if(!dirtyFlag_[29])
         {
             needSelection=true;
+        }
+
+        if(dirtyFlag_[30])
+        {
+            sql += "pin_hash,";
+            ++parametersCount;
+        }
+
+        if(dirtyFlag_[31])
+        {
+            sql += "pin_set_at,";
+            ++parametersCount;
         }
 
         if(parametersCount > 0)
@@ -997,6 +1032,22 @@ class MagmaSubscribers
         else
         {
             sql +="default,";
+        }
+
+        if(dirtyFlag_[30])
+        {
+
+            n = snprintf(placeholderStr,sizeof(placeholderStr),"$%d,",placeholder++);
+            sql.append(placeholderStr, n);
+
+        }
+
+        if(dirtyFlag_[31])
+        {
+
+            n = snprintf(placeholderStr,sizeof(placeholderStr),"$%d,",placeholder++);
+            sql.append(placeholderStr, n);
+
         }
 
         if(parametersCount > 0)
