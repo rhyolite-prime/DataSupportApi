@@ -17,6 +17,17 @@ namespace data_support::services {
                                 const std::string &msisdn,
                                 const std::string &message);
 
+        drogon::Task<bool> sendViaRhyoliteGateway(const std::string &businessId,
+                                                  const std::string &msisdn,
+                                                  const std::string &message);
+
+        drogon::Task<bool> sendViaRhyoliteGateway(const std::string &businessId,
+                                                  const std::string &msisdn,
+                                                  const std::string &message,
+                                                  const std::string &deviceId,
+                                                  int simSlot,
+                                                  int ttl = 0);
+
         drogon::Task<bool> sendReceipt(const std::string &businessId,
                                        const std::string &msisdn,
                                        const std::string &planName,
