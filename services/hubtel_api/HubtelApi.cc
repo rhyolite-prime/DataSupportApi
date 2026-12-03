@@ -53,7 +53,10 @@ drogon::Task<dto::TransactionResponse> HubtelApi::initializeDirectReceiveMoney(c
     if (provider.find("mtn") != std::string::npos) {
       provider = "mtn-gh";
     } else if (provider.find("vodafone") != std::string::npos) {
-      provider = "vodafone-gh";
+        provider = "vodafone-gh";
+    }
+    else if (provider.find("telecel") != std::string::npos) {
+        provider = "vodafone-gh";
     } else if (provider.find("airtel") != std::string::npos || provider.find("tigo") != std::string::npos) {
       provider = "tigo-gh";
     }

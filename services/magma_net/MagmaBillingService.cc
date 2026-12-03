@@ -298,12 +298,12 @@ namespace data_support::services {
                                  ? true
                                  : co_await magma::rateLimit("checkout:" + dto.mac, 10, 600);
         if (!allowed) {
-            co_return errorResponse("Too many checkout attempts. Please wait a few minutes.");
+            co_return errorResponse("Too many payment attempts. Please wait a few minutes.");
         }
         if (!authenticated) {
             const bool allowedPhone = co_await magma::rateLimit("checkout:msisdn:" + msisdn, 10, 600);
             if (!allowedPhone) {
-                co_return errorResponse("Too many checkout attempts. Please wait a few minutes.");
+                co_return errorResponse("Too many payment attempts. Please wait a few minutes.");
             }
         }
 
