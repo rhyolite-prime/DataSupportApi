@@ -30,7 +30,32 @@ psql "$DATABASE_URL" -f migrations/0003_magma_seed.sql
 psql "$DATABASE_URL" -f migrations/0004_partitioning.sql
 psql "$DATABASE_URL" -f migrations/0005_subscriber_accounts.sql
 psql "$DATABASE_URL" -f migrations/0006_subscriber_pin.sql
+psql "$DATABASE_URL" -f migrations/0007_checkout_source.sql
 ```
+
+`0007` tracks where a checkout came from (`magma_checkout_intents.source`: `WEB`
+or `USSD`) and relaxes `mac_address` to nullable (USSD buyers have no hotspot
+device yet). Existing rows default to `WEB`.
+
+### Checkout channels and buying for someone else
+
+Web checkout (`POST /portal/checkout/guest`, `POST /portal/checkout/auth`)
+initiates a **Hubtel hosted checkout**; the response carries `checkoutUrl`,
+which the frontend redirects the buyer to (MoMo and card are both handled by
+the hosted page). `POST /portal/checkout/ussd` is the machine-facing flavour
+for the USSD platform: same credentials, pushes the MoMo prompt to the payer's
+phone via Hubtel direct receive money and returns the prompt `message`
+(e.g. "Authorize Payment by entering PIN on your mobile device…") for the
+menu to read out. Sandbox mode (`MAGMA_SANDBOX_PAYMENTS=true`) skips Hubtel
+entirely and provisions immediately for both.
+
+All checkout channels accept `beneficiaryMsisdn`/`beneficiaryName`: the plan is
+credited to the beneficiary's account — topped up if it exists, opened if
+not — while the buyer pays. The buyer's device is not bound to the
+beneficiary's account. An account with no password and no PIN (a fresh
+beneficiary, or a first-time USSD buyer) cannot log in yet, so after payment
+the server sets a 6-digit default PIN and SMSes it with access instructions
+(`pin_hash`/`pin_set_at` on `magma_subscribers`).
 
 `0004` is optional and nothing in the C++ depends on it. `magma_sessions` gets one
 row per RADIUS session (not one per interim update), so a plain table is fine for the
@@ -191,7 +216,7 @@ address `10.200.1.1`, `service=login` (inert unless `/user aaa` uses RADIUS):
 ### Subscriber accounts (MSISDN + password + PIN)
 
 `migrations/0005_subscriber_accounts.sql` turns a subscriber into an **account**;
-`migrations/0006_subscriber_pin.sql` adds the PIN.
+`migrations/0006_subscriber_pin.sql` adds the PIN; `migrations/0007_checkout_source.sql` adds the checkout `source` and relaxes `mac_address`.
 Vouchers and cash sales still work; they now credit the account instead of
 minting a throw-away network identity.
 

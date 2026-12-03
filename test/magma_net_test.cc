@@ -9,6 +9,7 @@
 
 #include <string>
 
+#include "dto/magma_net/CheckoutDto.h"
 #include "services/magma_net/MagmaAccountRules.h"
 #include "utils/HmacUtils.h"
 #include "utils/JsonUtils.h"
@@ -244,4 +245,44 @@ DROGON_TEST(MagmaPlanTypeFilterParsing)
     CHECK(!QueryUtils::parseCsvEnum("VOLUME,BOGUS", allowed, values, error, "planType"));
     CHECK(values.empty());
     CHECK(!QueryUtils::parseCsvEnum("VOLUME;UNLIMITED", allowed, values, error, "planType"));
+}
+
+DROGON_TEST(MagmaCheckoutIntentDtoServerSetsTenantAndSource)
+{
+    // The tenant and the channel are server-set; whatever the body says is
+    // ignored, so a caller cannot pick another business or smuggle in a
+    // channel marker.
+    Json::Value json;
+    json["zoneId"] = "zone-1";
+    json["planId"] = "plan-1";
+    json["mac"] = "AA:BB:CC:DD:EE:FF";
+    json["msisdn"] = "0240000000";
+    json["businessId"] = " biz-from-body ";
+    json["source"] = "USSD";
+    json["subscriberId"] = "sub-from-body";
+
+    const auto dto = data_support::dto::magma_net::CheckoutIntentDto::fromJson(json);
+    CHECK(dto.businessId.empty());
+    CHECK(dto.source == "WEB");
+    CHECK(dto.subscriberId.empty());
+    CHECK(dto.zoneId == "zone-1");
+}
+
+DROGON_TEST(MagmaCheckoutIntentDtoBeneficiary)
+{
+    Json::Value json;
+    json["zoneId"] = "zone-1";
+    json["planId"] = "plan-1";
+    json["mac"] = "AA:BB:CC:DD:EE:FF";
+    json["beneficiaryMsisdn"] = "0241111111";
+    json["beneficiaryName"] = "Ama Serwaa";
+
+    const auto dto = data_support::dto::magma_net::CheckoutIntentDto::fromJson(json);
+    CHECK(dto.beneficiaryMsisdn == "0241111111");
+    CHECK(dto.beneficiaryName == "Ama Serwaa");
+
+    Json::Value missing;
+    const auto dto2 = data_support::dto::magma_net::CheckoutIntentDto::fromJson(missing);
+    CHECK(dto2.beneficiaryMsisdn.empty());
+    CHECK(dto2.source == "WEB");
 }

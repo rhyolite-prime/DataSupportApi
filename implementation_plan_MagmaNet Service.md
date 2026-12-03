@@ -1067,13 +1067,19 @@ Every route requires the business `ClientId`/`ClientSecret` headers; the tenant 
 those credentials and never from the request (query `?business=` and body `business` are ignored).
 `checkout/auth` additionally needs the subscriber Bearer JWT; `GET /portal/account` accepts the
 HS256 PIN-login JWT or the legacy HMAC token (either must belong to the calling business). Rate
-limits still apply.
+limits still apply. Web checkout initiates a Hubtel hosted checkout (`checkoutUrl` in the response);
+the USSD endpoint pushes the MoMo prompt and returns the message for the menu to read out. Every
+checkout channel accepts optional `beneficiaryMsisdn`/`beneficiaryName` to buy a plan for someone
+else: the plan is credited to the beneficiary's account (opened if missing), the buyer pays, and
+freshly credited accounts with no credential receive a default 6-digit PIN by SMS with access
+instructions after payment. `magma_checkout_intents.source` records `WEB` or `USSD`.
 
 | Method | Path |
 |---|---|
 | GET | `/magma/portal/bootstrap?zone=ACC-MADINA-01&mac=...&ip=...` |
 | GET | `/magma/portal/plans?zone=...` |
 | POST | `/magma/portal/checkout/guest` |
+| POST | `/magma/portal/checkout/ussd` (machine caller — the USSD platform; same credentials, MoMo prompt via Hubtel direct receive) |
 | POST | `/magma/portal/checkout/auth` (subscriber Bearer JWT) |
 | GET | `/magma/portal/checkout/{intentId}` |
 | POST | `/magma/portal/voucher` |

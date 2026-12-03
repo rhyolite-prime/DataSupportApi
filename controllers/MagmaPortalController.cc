@@ -12,6 +12,12 @@
 // (HS256 JWT from the PIN flows, or the legacy HMAC token for GET /account);
 // that identity must belong to the business the credentials resolve to.
 //
+// `checkout/ussd` is the machine-facing flavour for the USSD platform: the
+// same credentials, hosted by the USSD service server-side. It pushes the
+// MoMo prompt to the payer's phone and returns the message the USSD menu
+// reads out. Both checkout channels accept `beneficiaryMsisdn` to buy a plan
+// for someone else (see CheckoutDto).
+//
 
 #include "MagmaPortalController.h"
 
@@ -101,7 +107,36 @@ Task<HttpResponsePtr> MagmaPortalController::checkoutGuest(HttpRequestPtr req) {
     // from `msisdn`, the tenant from the caller's credentials.
     dto.subscriberId.clear();
     dto.businessId = auth.businessId;
+    dto.source = "WEB";
     auto result = co_await magmaService().billing().createCheckoutIntent(dto);
+    co_return toResponse(result, result.success ? k200OK : k400BadRequest);
+}
+
+Task<HttpResponsePtr> MagmaPortalController::checkoutUssd(HttpRequestPtr req) {
+    // The USSD platform is a server-side caller: it authenticates with the
+    // business's ClientId/ClientSecret like every other server. The buyer is
+    // the phone number on the MoMo prompt; identity is never taken from the
+    // body. `mac` is optional — the caller is on a phone session, not a
+    // hotspot device. The plan may be bought for someone else by passing
+    // `beneficiaryMsisdn`.
+    const auto auth = co_await authenticateAdmin(req);
+    if (!auth.ok) {
+        co_return auth.error;
+    }
+    const auto json = req->getJsonObject();
+    if (!json) {
+        co_return jsonGuard();
+    }
+    auto dto = data_support::dto::magma_net::CheckoutIntentDto::fromJson(*json);
+    dto.subscriberId.clear();
+    dto.businessId = auth.businessId;
+    dto.source = "USSD";
+    auto result = co_await magmaService().billing().createCheckoutIntent(dto);
+    // The USSD menu reads this message out to the caller, so surface the
+    // Hubtel prompt at the top level of the envelope as well.
+    if (result.success && result.result.isObject() && result.result.isMember("message")) {
+        result.message = result.result["message"].asString();
+    }
     co_return toResponse(result, result.success ? k200OK : k400BadRequest);
 }
 
@@ -129,6 +164,7 @@ Task<HttpResponsePtr> MagmaPortalController::checkoutAuth(HttpRequestPtr req) {
     }
     auto dto = data_support::dto::magma_net::CheckoutIntentDto::fromJson(*json);
     dto.businessId = auth.businessId;
+    dto.source = "WEB";
     dto.subscriberId = subscriberId;
     dto.msisdn = req->attributes()->get<std::string>("msisdn");
     dto.email = req->attributes()->get<std::string>("email");
