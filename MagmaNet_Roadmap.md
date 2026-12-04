@@ -46,7 +46,7 @@ This document is the plan of record from "code exists" to "400 paying subscriber
 | SMS only in sandbox | No receipts/OTPs delivered | Phase 1 / E4 |
 | No admin UI | Staff need API/Postman access for every task | Phase 1 / E7 |
 | No agent-facing app | Agents cannot sell vouchers | Phase 1 / E8 |
-| Key rotation unhandled | Losing or rotating `MAGMA_SECRETS_KEY` is manual and undocumented | Phase 1 / E5 |
+| Key rotation unhandled | Losing or rotating `custom_config.magma_net.secretsKey` is manual and undocumented | Phase 1 / E5 |
 | Single VPS, no replica | VPS loss = full outage until restore | Phase 3.5 |
 | No metrics/alerting | Failures surface only when customers complain | Phase 1 / E2 |
 | Never load-tested at 400 users | Concurrency and queue limits unknown in practice | Phase 2.4 |
@@ -127,7 +127,7 @@ Estimates are developer-days, assuming one full-time developer plus review.
 | **E2 Observability** | Failures visible before customers notice | Structured JSON logs with request id; `/healthz` covering DB, Redis, RADIUS socket; metrics endpoint (auth success/fail, CoA sent/acked/failed, outbox backlog, pending payments, sessions live, p95 latency); alert rules → SMS/WhatsApp to on-call | 5 |
 | **E3 Live payments** | Real money in, reconciled | Provider credentials in `business_configuration_data`; webhook signature/secret validation; verification-first unchanged; duplicate-callback test; refund and payout SOPs rehearsed with a GHS 1 live transaction; daily reconciliation report | 5 |
 | **E4 Live SMS** | Receipts and OTPs delivered | `HubtelSmsApi` configured per tenant; templated messages; send-failure does not block provisioning (outbox retry); spend guard (max sends/day) | 3 |
-| **E5 Key rotation** | `MAGMA_SECRETS_KEY` / `MAGMA_HMAC_KEY` rotatable without data loss | CLI/endpoint that decrypts with old key and re-encrypts with new (device secrets, RADIUS secrets, API passwords, Ghana Card, voucher ciphertext); voucher rehash procedure documented (drain-then-rotate, because plaintext codes are never stored); rehearsal on staging | 4 |
+| **E5 Key rotation** | `custom_config.magma_net.secretsKey` / `custom_config.magma_net.hmacKey` rotatable without data loss | CLI/endpoint that decrypts with old key and re-encrypts with new (device secrets, RADIUS secrets, API passwords, Ghana Card, voucher ciphertext); voucher rehash procedure documented (drain-then-rotate, because plaintext codes are never stored); rehearsal on staging | 4 |
 | **E6 RADIUS resilience** | One RADIUS host failing does not stop logins | Second Pi (or second FreeRADIUS instance) with the same DB, gateway `/radius` entries ordered primary/secondary, `read_clients=yes` from `radius.nas`, `radclient` burst test proving failover < 5 s | 3 |
 | **E7 Thin admin UI** | Staff work without Postman | Login (ClientId/Secret or staff PIN), dashboard (overview endpoint), subscriber lookup, suspend/resume, voucher batch issue + assign, ticket queue, alert ack, zone open/close. Reuse `/api/v1/magma/admin/*` unchanged | 10 |
 
@@ -419,10 +419,10 @@ Every Sev 1/2 gets a blameless postmortem within 5 working days: timeline, cause
 
 | Secret | Rotation | Blast radius if lost |
 | --- | --- | --- |
-| `MAGMA_SECRETS_KEY` | Re-encrypt all `*_ciphertext` columns with new key in one transaction; keep old key until verified | Device/RADIUS secrets and Ghana Card numbers unreadable; sessions keep running, new logins of existing subs break |
-| `MAGMA_HMAC_KEY` | Drain voucher stock, rotate, rehash redeemed-only records; staff/agent tokens reissued | All unused voucher hashes invalid |
-| `MAGMA_VOUCHER_PEPPER` | Same as HMAC key | Same |
-| `MAGMA_INTERNAL_SECRET` | Rotate freely with a restart | Job callbacks fail until updated |
+| `custom_config.magma_net.secretsKey` | Re-encrypt all `*_ciphertext` columns with new key in one transaction; keep old key until verified | Device/RADIUS secrets and Ghana Card numbers unreadable; sessions keep running, new logins of existing subs break |
+| `custom_config.magma_net.hmacKey` | Drain voucher stock, rotate, rehash redeemed-only records; staff/agent tokens reissued | All unused voucher hashes invalid |
+| `custom_config.magma_net.voucherPepper` | Same as HMAC key | Same |
+| `custom_config.magma_net.internalSecret` | Rotate freely with a restart | Job callbacks fail until updated |
 | Device RADIUS secrets | Per device: rotate in MagmaNet, push config, confirm auth | That device's logins fail |
 | WireGuard keys | Per peer, one at a time | That peer's control traffic stops |
 | Staff/agent PINs | Self-service reset via OTP | Account lockout |
@@ -499,7 +499,7 @@ the empty string.
 | --- | --- | --- | --- | --- | --- |
 | R1 | Licence level 4 caps hotspot at 200 concurrent users | Medium | High | One zone per AP; buy L5 keys for any AP expected > 150 concurrent | Platform |
 | R2 | Single VPS = single point of failure | High | High | WAL archiving + documented 4 h rebuild; move to managed Postgres by wave 3 | Platform |
-| R3 | `MAGMA_SECRETS_KEY` lost | Low | Critical | Password manager + sealed offline copy + E5 rotation tooling | Platform |
+| R3 | `custom_config.magma_net.secretsKey` lost | Low | Critical | Password manager + sealed offline copy + E5 rotation tooling | Platform |
 | R4 | 48 V PoE into an 18–28 V mANTBox | Medium | High | Label every injector; field checklist; only 24 V spares stocked | Field |
 | R5 | Pi SD-card failure kills RADIUS | Medium | High | USB SSD, standby Pi, secondary `/radius` entry | Platform |
 | R6 | Payment provider dispute or settlement delay | Medium | Medium | Verification-first design, daily reconciliation, dispute SOP | Finance |
@@ -542,11 +542,11 @@ the empty string.
 
 | Secret | Used by | Where set |
 | --- | --- | --- |
-| `MAGMA_SECRETS_KEY` (≥32 chars) | API (AES columns) | env |
-| `MAGMA_HMAC_KEY` | API (voucher hashes, tokens) | env |
-| `MAGMA_VOUCHER_PEPPER` | API (voucher hashes) | env |
-| `MAGMA_INTERNAL_SECRET` | API (job endpoints) | env |
-| `MAGMA_RADIUS_SECRET` | API → FreeRADIUS (per device when pushed) | env / `magma_devices` |
+| `custom_config.magma_net.secretsKey` (≥32 chars) | API (AES columns) | private `config.json` |
+| `custom_config.magma_net.hmacKey` | API (voucher hashes, tokens) | private `config.json` |
+| `custom_config.magma_net.voucherPepper` | API (voucher hashes) | private `config.json` |
+| `custom_config.magma_net.internalSecret` | API (job endpoints) | private `config.json` |
+| `custom_config.magma_net.radius.secret` | API → FreeRADIUS (default secret) | private `config.json` / per-device DB values |
 | DB role passwords (app, radius) | API, FreeRADIUS | env / `pg_hba` |
 | Provider keys (Hubtel, Paystack) | API | `business_configuration_data` (encrypted fields) |
 | WireGuard keys | VPS, Pis, APs | config files, mode 0600 |

@@ -14,7 +14,7 @@ Postman → **Import** → drop both files → select the **MagmaNet - local** e
 | --- | --- |
 | `baseUrl` | API base, default `http://localhost:5702` |
 | `clientId` / `clientSecret` | Business API key (bcrypt-hashed in `business_api_keys`) |
-| `internalSecret` | `MAGMA_INTERNAL_SECRET`, used by `/internal/jobs/*` |
+| `internalSecret` | Value of `custom_config.magma_net.internalSecret`, used by `/internal/jobs/*` |
 | `businessId` | Tenant UUID, for reference (the server derives it from the API key) |
 | `zoneCode` | Zone used by the portal bootstrap and webhooks |
 | `zoneId`, `planId`, `subscriberId`, `subscriptionId`, `transactionId`, `intentId`, `batchId`, `agentId`, `alertId`, `ticketId`, `workOrderId`, `deviceId`, `staffId` | Captured automatically by the create requests |
@@ -45,8 +45,9 @@ Every response has the shape `{ "success": bool, "message": string, "result": ob
 
 ## Sandbox walkthrough
 
-With `MAGMA_SANDBOX_PAYMENTS=true` (the default) no provider is contacted, so the full purchase
-flow works locally:
+With `custom_config.magma_net.sandboxPayments: true` in `config.json` (the default) no provider
+is contacted, so the full purchase flow works locally. Change it to `false` for live provider calls,
+then restart the API:
 
 1. **Portal → Bootstrap** — confirm the zone resolves and plans are returned (note the `zone.id` and each plan's `id`).
 2. **Portal → Create checkout — guest** (or **Create checkout — signed-in subscriber** after the PIN login) —

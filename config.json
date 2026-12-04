@@ -346,7 +346,8 @@
             // Public URLs used in SMS, redirects and RADIUS walled-garden entries.
             "portalBaseUrl": "https://portal.magmanet.gh",
             "portalOrigin": "https://portal.magmanet.gh",
-            // Secrets: leave empty in source control; supply MAGMA_* env vars in production.
+            // MagmaNet settings and secrets are read only from custom_config.
+            // Keep deployment-specific secret values private and stable across restarts.
             "secretsKey": "",
             "hmacKey": "",
             "voucherPepper": "",
@@ -365,7 +366,8 @@
                 "authPort": 1812,
                 "acctPort": 1813,
                 "coaPort": 3799,
-                "schema": "radius"
+                "schema": "radius",
+                "secret": ""
             },
             "routeros": {
                 "scheme": "http",

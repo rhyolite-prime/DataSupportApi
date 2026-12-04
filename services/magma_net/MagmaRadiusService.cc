@@ -128,7 +128,7 @@ namespace data_support::services {
 
             const std::string secret = magma::decryptSecret(row["radius_secret_ct"].as<std::string>());
             if (secret.empty()) {
-                co_return errorResponse("Unable to decrypt RADIUS secret — check MAGMA_SECRETS_KEY");
+                co_return errorResponse("Unable to decrypt RADIUS secret — check custom_config.magma_net.secretsKey");
             }
 
             const std::string planCode = row["plan_code"].as<std::string>();
