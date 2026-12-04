@@ -465,7 +465,7 @@ namespace data_support::services {
             } else if (source == "USSD") {
                 auto plugin = drogon::app().getPlugin<data_support::plugins::DataSupportServicePlugin>();
                 auto &hubtel = plugin->getHubtelApi();
-                const std::string channel = MagmaPayService::normaliseChannel(dto.paymentMethod);
+
                 dto::DirectReceiveMoneyDto receiveDto;
                 receiveDto.setCustomerName(payerName.empty() ? "MagmaNet Customer" : payerName);
                 receiveDto.setCustomerMsisdn(payerMsisdn);
