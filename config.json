@@ -327,9 +327,9 @@
     "custom_config": {
 
         "JwtBearer": {
-            "JwtSecurityKey": "Rhyolite_ca91ca72-4864-4d55-9882-d9e365b81479",
+            "JwtSecurityKey": "rp_ca91ca72-4864-4d55-9882-d9e365b81479",
             "JwtIssuer": "Rhyolite",
-            "JwtAudience": "Rhyolite_Users",
+            "JwtAudience": "RP_Users",
             "JwtExpirationTime": 3600
         },
         "MailConfiguration": {
