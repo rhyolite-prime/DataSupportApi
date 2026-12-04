@@ -113,8 +113,8 @@ namespace data_support::services {
         invoiceHour = intField(jobs, "invoiceHour", 2);
         jobsEnabled = boolField(jobs, "enabled", true);
 
-        sandboxPayments = envOr("MAGMA_SANDBOX_PAYMENTS", "") == "true" ||
-                          boolField(config, "sandboxPayments", false);
+        sandboxPayments = envOr("MAGMA_SANDBOX_PAYMENTS", "") == "true" || boolField(config, "sandboxPayments", false);
+
         allowLocalVoucherCache = boolField(config, "allowLocalVoucherCache", false);
         checkoutTtlSeconds = intField(config, "checkoutTtlSeconds", 1800);
         portalTokenTtlSeconds = intField(config, "portalTokenTtlSeconds", 900);
