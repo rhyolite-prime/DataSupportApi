@@ -375,7 +375,9 @@ namespace data_support::services {
             const std::string planCode = planRows[0]["plan_code"].as<std::string>();
             const double price = std::stod(planRows[0]["price"].as<std::string>());
 
-            if (co_await subscribers_.isDeviceBlocked(businessId, dto.mac)) {
+            // USSD checkout has no hotspot device MAC; only perform this check
+            // when a device identity was supplied (WEB checkout).
+            if (!dto.mac.empty() && co_await subscribers_.isDeviceBlocked(businessId, dto.mac)) {
                 co_return errorResponse("This device has been blocked. Contact support.");
             }
 
