@@ -327,9 +327,9 @@
     "custom_config": {
 
         "JwtBearer": {
-            "JwtSecurityKey": "Rhyolite_ca91ca72-4864-4d55-9882-d9e365b81479",
-            "JwtIssuer": "Rhyolite",
-            "JwtAudience": "Rhyolite_Users",
+            "JwtSecurityKey": "rp_ca91ca72-4864-4d55-9882-d9e365b81479",
+            "JwtIssuer": "RhyolitePrime",
+            "JwtAudience": "RP_Users",
             "JwtExpirationTime": 3600
         },
         "MailConfiguration": {
@@ -342,17 +342,19 @@
         "QuartzSchedulerApi": {
             "BaseUrl": "https://scheduler.richcreationsdevelopment.com"
         },
-        "magma_net": {
+        "MagmaNet": {
             // Public URLs used in SMS, redirects and RADIUS walled-garden entries.
-            "portalBaseUrl": "https://portal.magmanet.gh",
-            "portalOrigin": "https://portal.magmanet.gh",
-            // Secrets: leave empty in source control; supply MAGMA_* env vars in production.
-            "secretsKey": "",
-            "hmacKey": "",
-            "voucherPepper": "",
-            "internalSecret": "",
+            "portalBaseUrl": "https://magnet.rhyoliteprime.com",
+            "portalOrigin": "https://magnet.rhyoliteprime.com",
+            "ApiBaseUrl": "https://ultra-magnus.rhyoliteprime.com",
+            // MagmaNet settings and secrets are read only from custom_config.
+            // Keep deployment-specific secret values private and stable across restarts.
+            "secretsKey": "c0fc3621564f1028eacdafff2f2582a122b94621158518f839195ad09291d51e",
+            "hmacKey": "f249aad5b44c213aa546ee6870b4e54183f97613ed0de4c378e492a717358ce9",
+            "voucherPepper": "1437d751d50684264c8f07d133c963f9caa2f1e1941231c81402df51e61c37e8",
+            "internalSecret": "9e193a17ed647adb4231a0ca1aa39495942a7c0559a2ab24880ef5a3b008915b",
             // Set false only when live Hubtel/Paystack credentials are configured.
-            "sandboxPayments": true,
+            "sandboxPayments": false,
             "currency": "GHS",
             "checkoutTtlSeconds": 1800,
             "portalTokenTtlSeconds": 900,
@@ -365,7 +367,8 @@
                 "authPort": 1812,
                 "acctPort": 1813,
                 "coaPort": 3799,
-                "schema": "radius"
+                "schema": "radius",
+                "secret": ""
             },
             "routeros": {
                 "scheme": "http",

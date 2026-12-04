@@ -1,8 +1,7 @@
 //
 // MagmaNet — runtime settings.
 //
-// Values come from config.json -> custom_config.magma_net, with secrets
-// overridable (and preferably supplied) through environment variables.
+// All values come from config.json -> custom_config.magma_net.
 //
 
 #ifndef DATASUPPORTAPI_MAGMASETTINGS_H
@@ -16,6 +15,7 @@ namespace data_support::services {
         // Portal / public URLs
         std::string portalBaseUrl;
         std::string portalOrigin;
+        std::string apiBaseUrl;
 
         // RADIUS (FreeRADIUS on the VPS, reached over the WireGuard subnet)
         std::string radiusHost;

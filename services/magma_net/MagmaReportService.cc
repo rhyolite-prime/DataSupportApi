@@ -42,7 +42,8 @@ namespace data_support::services {
             auto rows = co_await db->execSqlCoro(
                 "SELECT " + group + " AS bucket, COUNT(*) AS transactions, "
                 "COALESCE(SUM(t.amount),0) AS gross, COALESCE(SUM(t.tax_amount),0) AS tax, "
-                "COALESCE(SUM(COALESCE(t.net_amount, t.amount - t.tax_amount)),0) AS net "
+                "COALESCE(SUM(t.transaction_fee),0) AS transaction_fee, "
+                "COALESCE(SUM(COALESCE(t.net_amount, t.amount - t.tax_amount - t.transaction_fee)),0) AS net "
                 "FROM magma_transactions t "
                 "LEFT JOIN magma_subscriptions s ON s.id=t.subscription_id "
                 "LEFT JOIN magma_data_plans p ON p.id=s.plan_id "
@@ -56,7 +57,8 @@ namespace data_support::services {
             auto totals = co_await db->execSqlCoro(
                 "SELECT COUNT(*) AS transactions, COALESCE(SUM(amount),0) AS gross, "
                 "COALESCE(SUM(tax_amount),0) AS tax, "
-                "COALESCE(SUM(COALESCE(net_amount, amount - tax_amount)),0) AS net "
+                "COALESCE(SUM(transaction_fee),0) AS transaction_fee, "
+                "COALESCE(SUM(COALESCE(net_amount, amount - tax_amount - transaction_fee)),0) AS net "
                 "FROM magma_transactions WHERE business_id=$1 AND status='SUCCESS' "
                 "AND paid_at >= COALESCE(NULLIF($2,'')::timestamptz, " + std::string(kDefaultFrom) + ") "
                 "AND paid_at <= COALESCE(NULLIF($3,'')::timestamptz, now())", businessId, from, to);
@@ -247,16 +249,18 @@ namespace data_support::services {
                 filename = "subscribers.csv";
             } else if (reportType == "transactions") {
                 auto rows = co_await db->execSqlCoro(
-                    "SELECT internal_reference, purpose, amount, tax_amount, payment_method, provider, "
+                    "SELECT internal_reference, purpose, amount, transaction_fee, tax_amount, net_amount, "
+                    "payment_method, provider, "
                     "status, paid_at, created_at FROM magma_transactions WHERE business_id=$1 "
                     "AND created_at >= COALESCE(NULLIF($2,'')::timestamptz, now() - interval '90 days') "
                     "AND created_at <= COALESCE(NULLIF($3,'')::timestamptz, now()) "
                     "ORDER BY created_at DESC LIMIT 5000", businessId, from, to);
-                headers = {"internal_reference", "purpose", "amount", "tax_amount", "payment_method",
-                           "provider", "status", "paid_at", "created_at"};
+                headers = {"internal_reference", "purpose", "amount", "transaction_fee", "tax_amount",
+                           "net_amount", "payment_method", "provider", "status", "paid_at", "created_at"};
                 for (const auto &row : rows) {
                     records.push_back({cell(row, "internal_reference"), cell(row, "purpose"),
-                                       cell(row, "amount"), cell(row, "tax_amount"),
+                                       cell(row, "amount"), cell(row, "transaction_fee"),
+                                       cell(row, "tax_amount"), cell(row, "net_amount"),
                                        cell(row, "payment_method"), cell(row, "provider"),
                                        cell(row, "status"), cell(row, "paid_at"),
                                        cell(row, "created_at")});

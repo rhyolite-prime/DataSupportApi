@@ -116,9 +116,11 @@ Task<HttpResponsePtr> MagmaPortalController::checkoutUssd(HttpRequestPtr req) {
     // The USSD platform is a server-side caller: it authenticates with the
     // business's ClientId/ClientSecret like every other server. The buyer is
     // the phone number on the MoMo prompt; identity is never taken from the
-    // body. `mac` is optional — the caller is on a phone session, not a
-    // hotspot device. The plan may be bought for someone else by passing
-    // `beneficiaryMsisdn`.
+    // body. `mac` is absent — the caller is on a phone session. `zoneId` may
+    // be empty (shared shortcode): the tenant's oldest LIVE zone is billed.
+    // `provider` is the network the code was dialed on (mtn | vodafone |
+    // telecel | airtel) and is mapped to Hubtel's MoMo channel. The plan may
+    // be bought for someone else by passing `beneficiaryMsisdn`.
     const auto auth = co_await authenticateAdmin(req);
     if (!auth.ok) {
         co_return auth.error;

@@ -14,7 +14,7 @@ using namespace drogon;
 class MagmaSubscriberJwtAuthFilter : public HttpFilter<MagmaSubscriberJwtAuthFilter>
 {
   public:
-    MagmaSubscriberJwtAuthFilter() {}
+    MagmaSubscriberJwtAuthFilter() = default;
     void doFilter(const HttpRequestPtr &req,
                   FilterCallback &&fcb,
                   FilterChainCallback &&fccb) override;

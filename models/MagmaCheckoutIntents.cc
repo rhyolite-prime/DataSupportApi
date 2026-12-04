@@ -47,6 +47,8 @@ const std::string MagmaCheckoutIntents::Cols::_created_at = "\"created_at\"";
 
 const std::string MagmaCheckoutIntents::Cols::_updated_at = "\"updated_at\"";
 
+const std::string MagmaCheckoutIntents::Cols::_source = "\"source\"";
+
 
 const std::string MagmaCheckoutIntents::primaryKeyName = "id";
 
@@ -60,7 +62,7 @@ const std::vector<typename MagmaCheckoutIntents::MetaData> MagmaCheckoutIntents:
 {"business_id","std::string","uuid",0,0,0,1},
 {"zone_id","std::string","uuid",0,0,0,1},
 {"plan_id","std::string","uuid",0,0,0,1},
-{"mac_address","std::string","macaddr",0,0,0,1},
+{"mac_address","std::string","macaddr",0,0,0,0},
 {"ip_address","std::string","inet",0,0,0,0},
 {"msisdn","std::string","character varying",20,0,0,0},
 {"subscriber_id","std::string","uuid",0,0,0,0},
@@ -69,7 +71,8 @@ const std::vector<typename MagmaCheckoutIntents::MetaData> MagmaCheckoutIntents:
 {"login_attempts","short","smallint",2,0,0,1},
 {"expires_at","::trantor::Date","timestamp with time zone",0,0,0,1},
 {"created_at","::trantor::Date","timestamp with time zone",0,0,0,1},
-{"updated_at","::trantor::Date","timestamp with time zone",0,0,0,1}
+{"updated_at","::trantor::Date","timestamp with time zone",0,0,0,1},
+{"source","std::string","character varying",8,0,0,1}
 
 };
 const std::string &MagmaCheckoutIntents::getColumnName(size_t index) noexcept(false)
@@ -231,11 +234,18 @@ MagmaCheckoutIntents::MagmaCheckoutIntents(const Row &r, const ssize_t indexOffs
             }
         }
 
+        if(!r["source"].isNull())
+        {
+
+            source_=std::make_shared<std::string>(r["source"].as<std::string>());
+
+        }
+
     }
     else
     {
         size_t offset = (size_t)indexOffset;
-        if(offset + 14 > r.size())
+        if(offset + 15 > r.size())
         {
             LOG_FATAL << "Invalid SQL result for this model";
             return;
@@ -405,13 +415,21 @@ MagmaCheckoutIntents::MagmaCheckoutIntents(const Row &r, const ssize_t indexOffs
             }
         }
 
+        index = offset + 14;
+        if(!r[index].isNull())
+        {
+
+            source_=std::make_shared<std::string>(r[index].as<std::string>());
+
+        }
+
     }
 
 }
 
 MagmaCheckoutIntents::MagmaCheckoutIntents(const Json::Value &pJson, const std::vector<std::string> &pMasqueradingVector) noexcept(false)
 {
-    if(pMasqueradingVector.size() != 14)
+    if(pMasqueradingVector.size() != 15)
     {
         LOG_ERROR << "Bad masquerading vector";
         return;
@@ -597,6 +615,15 @@ MagmaCheckoutIntents::MagmaCheckoutIntents(const Json::Value &pJson, const std::
                 }
                 updatedAt_=std::make_shared<::trantor::Date>(t*1000000+decimalNum);
             }
+        }
+    }
+
+    if(!pMasqueradingVector[14].empty() && pJson.isMember(pMasqueradingVector[14]))
+    {
+        dirtyFlag_[14] = true;
+        if(!pJson[pMasqueradingVector[14]].isNull())
+        {
+            source_=std::make_shared<std::string>(pJson[pMasqueradingVector[14]].asString());
         }
     }
 
@@ -788,12 +815,21 @@ MagmaCheckoutIntents::MagmaCheckoutIntents(const Json::Value &pJson) noexcept(fa
         }
     }
 
+    if(pJson.isMember("source"))
+    {
+        dirtyFlag_[14]=true;
+        if(!pJson["source"].isNull())
+        {
+            source_=std::make_shared<std::string>(pJson["source"].asString());
+        }
+    }
+
 }
 
 void MagmaCheckoutIntents::updateByMasqueradedJson(const Json::Value &pJson,
                                             const std::vector<std::string> &pMasqueradingVector) noexcept(false)
 {
-    if(pMasqueradingVector.size() != 14)
+    if(pMasqueradingVector.size() != 15)
     {
         LOG_ERROR << "Bad masquerading vector";
         return;
@@ -978,6 +1014,15 @@ void MagmaCheckoutIntents::updateByMasqueradedJson(const Json::Value &pJson,
                 }
                 updatedAt_=std::make_shared<::trantor::Date>(t*1000000+decimalNum);
             }
+        }
+    }
+
+    if(!pMasqueradingVector[14].empty() && pJson.isMember(pMasqueradingVector[14]))
+    {
+        dirtyFlag_[14] = true;
+        if(!pJson[pMasqueradingVector[14]].isNull())
+        {
+            source_=std::make_shared<std::string>(pJson[pMasqueradingVector[14]].asString());
         }
     }
 
@@ -1168,6 +1213,15 @@ void MagmaCheckoutIntents::updateByJson(const Json::Value &pJson) noexcept(false
         }
     }
 
+    if(pJson.isMember("source"))
+    {
+        dirtyFlag_[14] = true;
+        if(!pJson["source"].isNull())
+        {
+            source_=std::make_shared<std::string>(pJson["source"].asString());
+        }
+    }
+
 }
 
 const std::string &MagmaCheckoutIntents::getValueOfId() const noexcept
@@ -1282,6 +1336,11 @@ void MagmaCheckoutIntents::setMacAddress(const std::string &pMacAddress) noexcep
 void MagmaCheckoutIntents::setMacAddress(std::string &&pMacAddress) noexcept
 {
     macAddress_ = std::make_shared<std::string>(std::move(pMacAddress));
+    dirtyFlag_[4] = true;
+}
+void MagmaCheckoutIntents::setMacAddressToNull() noexcept
+{
+    macAddress_.reset();
     dirtyFlag_[4] = true;
 }
 
@@ -1483,6 +1542,28 @@ void MagmaCheckoutIntents::setUpdatedAt(const ::trantor::Date &pUpdatedAt) noexc
     dirtyFlag_[13] = true;
 }
 
+const std::string &MagmaCheckoutIntents::getValueOfSource() const noexcept
+{
+    static const std::string defaultValue = std::string();
+    if(source_)
+        return *source_;
+    return defaultValue;
+}
+const std::shared_ptr<std::string> &MagmaCheckoutIntents::getSource() const noexcept
+{
+    return source_;
+}
+void MagmaCheckoutIntents::setSource(const std::string &pSource) noexcept
+{
+    source_ = std::make_shared<std::string>(pSource);
+    dirtyFlag_[14] = true;
+}
+void MagmaCheckoutIntents::setSource(std::string &&pSource) noexcept
+{
+    source_ = std::make_shared<std::string>(std::move(pSource));
+    dirtyFlag_[14] = true;
+}
+
 void MagmaCheckoutIntents::updateId(const uint64_t id)
 {
 }
@@ -1504,7 +1585,8 @@ const std::vector<std::string> &MagmaCheckoutIntents::insertColumns() noexcept
         "login_attempts",
         "expires_at",
         "created_at",
-        "updated_at"
+        "updated_at",
+        "source"
 
     };
     return inCols;
@@ -1681,6 +1763,18 @@ void MagmaCheckoutIntents::outputArgs(drogon::orm::internal::SqlBinder &binder) 
         }
     }
 
+    if(dirtyFlag_[14])
+    {
+        if(getSource())
+        {
+            binder << getValueOfSource();
+        }
+        else
+        {
+            binder << nullptr;
+        }
+    }
+
 }
 
 const std::vector<std::string> MagmaCheckoutIntents::updateColumns() const
@@ -1755,6 +1849,11 @@ const std::vector<std::string> MagmaCheckoutIntents::updateColumns() const
     if(dirtyFlag_[13])
     {
         ret.push_back(getColumnName(13));
+    }
+
+    if(dirtyFlag_[14])
+    {
+        ret.push_back(getColumnName(14));
     }
 
     return ret;
@@ -1931,6 +2030,18 @@ void MagmaCheckoutIntents::updateArgs(drogon::orm::internal::SqlBinder &binder) 
         }
     }
 
+    if(dirtyFlag_[14])
+    {
+        if(getSource())
+        {
+            binder << getValueOfSource();
+        }
+        else
+        {
+            binder << nullptr;
+        }
+    }
+
 }
 Json::Value MagmaCheckoutIntents::toJson() const
 {
@@ -2090,6 +2201,17 @@ Json::Value MagmaCheckoutIntents::toJson() const
         ret["updated_at"]=Json::Value();
     }
 
+    if(getSource())
+    {
+
+        ret["source"]=getValueOfSource();
+
+    }
+    else
+    {
+        ret["source"]=Json::Value();
+    }
+
     return ret;
 }
 
@@ -2102,7 +2224,7 @@ Json::Value MagmaCheckoutIntents::toMasqueradedJson(
     const std::vector<std::string> &pMasqueradingVector) const
 {
     Json::Value ret;
-    if(pMasqueradingVector.size() == 14)
+    if(pMasqueradingVector.size() == 15)
     {
 
         if(!pMasqueradingVector[0].empty())
@@ -2301,6 +2423,20 @@ Json::Value MagmaCheckoutIntents::toMasqueradedJson(
             }
         }
 
+        if(!pMasqueradingVector[14].empty())
+        {
+            if(getSource())
+            {
+
+                ret[pMasqueradingVector[14]]=getValueOfSource();
+
+            }
+            else
+            {
+                ret[pMasqueradingVector[14]]=Json::Value();
+            }
+        }
+
         return ret;
     }
     LOG_ERROR << "Masquerade failed";
@@ -2459,6 +2595,17 @@ Json::Value MagmaCheckoutIntents::toMasqueradedJson(
         ret["updated_at"]=Json::Value();
     }
 
+    if(getSource())
+    {
+
+        ret["source"]=getValueOfSource();
+
+    }
+    else
+    {
+        ret["source"]=Json::Value();
+    }
+
     return ret;
 }
 
@@ -2517,12 +2664,6 @@ bool MagmaCheckoutIntents::validateJsonForCreation(const Json::Value &pJson, std
     {
         if(!validJsonOfField(4, "mac_address", pJson["mac_address"], err, true))
             return false;
-    }
-
-    else
-    {
-        err="The mac_address column cannot be null";
-        return false;
     }
 
     if(pJson.isMember("ip_address"))
@@ -2585,13 +2726,19 @@ bool MagmaCheckoutIntents::validateJsonForCreation(const Json::Value &pJson, std
             return false;
     }
 
+    if(pJson.isMember("source"))
+    {
+        if(!validJsonOfField(14, "source", pJson["source"], err, true))
+            return false;
+    }
+
     return true;
 }
 bool MagmaCheckoutIntents::validateMasqueradedJsonForCreation(const Json::Value &pJson,
                                                               const std::vector<std::string> &pMasqueradingVector,
                                                               std::string &err)
 {
-    if(pMasqueradingVector.size() != 14)
+    if(pMasqueradingVector.size() != 15)
     {
         err = "Bad masquerading vector";
         return false;
@@ -2669,12 +2816,6 @@ bool MagmaCheckoutIntents::validateMasqueradedJsonForCreation(const Json::Value 
               if(!validJsonOfField(4, pMasqueradingVector[4], pJson[pMasqueradingVector[4]], err, true))
                   return false;
           }
-
-        else
-        {
-            err="The " + pMasqueradingVector[4] + " column cannot be null";
-            return false;
-        }
 
       }
 
@@ -2769,6 +2910,16 @@ bool MagmaCheckoutIntents::validateMasqueradedJsonForCreation(const Json::Value 
           if(pJson.isMember(pMasqueradingVector[13]))
           {
               if(!validJsonOfField(13, pMasqueradingVector[13], pJson[pMasqueradingVector[13]], err, true))
+                  return false;
+          }
+
+      }
+
+      if(!pMasqueradingVector[14].empty())
+      {
+          if(pJson.isMember(pMasqueradingVector[14]))
+          {
+              if(!validJsonOfField(14, pMasqueradingVector[14], pJson[pMasqueradingVector[14]], err, true))
                   return false;
           }
 
@@ -2875,13 +3026,19 @@ bool MagmaCheckoutIntents::validateJsonForUpdate(const Json::Value &pJson, std::
             return false;
     }
 
+    if(pJson.isMember("source"))
+    {
+        if(!validJsonOfField(14, "source", pJson["source"], err, false))
+            return false;
+    }
+
     return true;
 }
 bool MagmaCheckoutIntents::validateMasqueradedJsonForUpdate(const Json::Value &pJson,
                                                             const std::vector<std::string> &pMasqueradingVector,
                                                             std::string &err)
 {
-    if(pMasqueradingVector.size() != 14)
+    if(pMasqueradingVector.size() != 15)
     {
         err = "Bad masquerading vector";
         return false;
@@ -2978,6 +3135,12 @@ bool MagmaCheckoutIntents::validateMasqueradedJsonForUpdate(const Json::Value &p
               return false;
       }
 
+      if(!pMasqueradingVector[14].empty() && pJson.isMember(pMasqueradingVector[14]))
+      {
+          if(!validJsonOfField(14, pMasqueradingVector[14], pJson[pMasqueradingVector[14]], err, false))
+              return false;
+      }
+
     }
     catch(const Json::LogicError &e)
     {
@@ -3063,8 +3226,7 @@ bool MagmaCheckoutIntents::validJsonOfField(size_t index,
 
             if(pJson.isNull())
             {
-                err="The " + fieldName + " column cannot be null";
-                return false;
+                return true;
             }
 
             if(!pJson.isString())
@@ -3226,6 +3388,30 @@ bool MagmaCheckoutIntents::validJsonOfField(size_t index,
             if(!pJson.isString())
             {
                 err="Type error in the "+fieldName+" field";
+                return false;
+            }
+
+            break;
+
+        case 14:
+
+            if(pJson.isNull())
+            {
+                err="The " + fieldName + " column cannot be null";
+                return false;
+            }
+
+            if(!pJson.isString())
+            {
+                err="Type error in the "+fieldName+" field";
+                return false;
+            }
+
+            if(pJson.isString() && drogon::utils::utf8Length(pJson.asCString()) > 8)
+            {
+                err="String length exceeds limit for the " +
+                    fieldName +
+                    " field (the maximum value is 8)";
                 return false;
             }
 

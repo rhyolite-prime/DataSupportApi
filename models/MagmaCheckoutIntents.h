@@ -61,6 +61,7 @@ class MagmaCheckoutIntents
         static const std::string _expires_at;
         static const std::string _created_at;
         static const std::string _updated_at;
+        static const std::string _source;
 
     };
 
@@ -161,6 +162,7 @@ class MagmaCheckoutIntents
     ///Set the value of the column mac_address
     void setMacAddress(const std::string &pMacAddress) noexcept;
     void setMacAddress(std::string &&pMacAddress) noexcept;
+    void setMacAddressToNull() noexcept;
 
     /**  For column ip_address  */
     ///Get the value of the column ip_address, returns the default value if the column is null
@@ -243,9 +245,18 @@ class MagmaCheckoutIntents
     ///Set the value of the column updated_at
     void setUpdatedAt(const ::trantor::Date &pUpdatedAt) noexcept;
 
+    /**  For column source  */
+    ///Get the value of the column source, returns the default value if the column is null
+    const std::string &getValueOfSource() const noexcept;
+    ///Return a shared_ptr object pointing to the column const value, or an empty shared_ptr object if the column is null
+    const std::shared_ptr<std::string> &getSource() const noexcept;
+    ///Set the value of the column source
+    void setSource(const std::string &pSource) noexcept;
+    void setSource(std::string &&pSource) noexcept;
 
 
-    static size_t getColumnNumber() noexcept {  return 14;  }
+
+    static size_t getColumnNumber() noexcept {  return 15;  }
     static const std::string &getColumnName(size_t index) noexcept(false);
 
     Json::Value toJson() const;
@@ -282,6 +293,7 @@ class MagmaCheckoutIntents
     std::shared_ptr<::trantor::Date> expiresAt_;
     std::shared_ptr<::trantor::Date> createdAt_;
     std::shared_ptr<::trantor::Date> updatedAt_;
+    std::shared_ptr<std::string> source_;
 
     struct MetaData
     {
@@ -294,7 +306,7 @@ class MagmaCheckoutIntents
         const bool notNull_;
     };
     static const std::vector<MetaData> metaData_;
-    bool dirtyFlag_[14]={ false };
+    bool dirtyFlag_[15]={ false };
   public:
     static const std::string &sqlForFindingByPrimaryKey()
     {
@@ -403,6 +415,13 @@ class MagmaCheckoutIntents
         ++parametersCount;
 
         if(!dirtyFlag_[13])
+        {
+            needSelection=true;
+        }
+        sql += "source,";
+        ++parametersCount;
+
+        if(!dirtyFlag_[14])
         {
             needSelection=true;
         }
@@ -540,6 +559,19 @@ class MagmaCheckoutIntents
         }
 
         if(dirtyFlag_[13])
+        {
+
+            n = snprintf(placeholderStr,sizeof(placeholderStr),"$%d,",placeholder++);
+            sql.append(placeholderStr, n);
+
+        }
+
+        else
+        {
+            sql +="default,";
+        }
+
+        if(dirtyFlag_[14])
         {
 
             n = snprintf(placeholderStr,sizeof(placeholderStr),"$%d,",placeholder++);

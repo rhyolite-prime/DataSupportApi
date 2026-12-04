@@ -57,6 +57,11 @@ namespace data_support::dto::magma_net {
         // Buy-for-someone-else: the plan is credited to this MSISDN instead of
         // the buyer's (optional). Read from the JSON body — the caller chooses it.
         std::string beneficiaryMsisdn, beneficiaryName;
+        // USSD only: the mobile network the shortcode was dialed on —
+        // 'mtn' | 'vodafone' | 'telecel' | 'airtel', passed by the calling
+        // service. Mapped to the Hubtel MoMo channel server-side; ignored on
+        // the WEB channel (the hosted checkout page chooses the instrument).
+        std::string provider;
 
         static CheckoutIntentDto fromJson(const Json::Value &json) {
             CheckoutIntentDto dto;
@@ -71,6 +76,7 @@ namespace data_support::dto::magma_net {
             dto.customerName = jsonScalar(json, "customerName");
             dto.beneficiaryMsisdn = jsonScalar(json, "beneficiaryMsisdn");
             dto.beneficiaryName = jsonScalar(json, "beneficiaryName");
+            dto.provider = jsonScalar(json, "provider");
             return dto;
         }
     };

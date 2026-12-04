@@ -11,6 +11,7 @@
 
 #include "dto/magma_net/CheckoutDto.h"
 #include "services/magma_net/MagmaAccountRules.h"
+#include "services/magma_net/MagmaFeeRules.h"
 #include "utils/HmacUtils.h"
 #include "utils/JsonUtils.h"
 #include "utils/PathUtils.h"
@@ -67,6 +68,33 @@ DROGON_TEST(MagmaVoucherHashIsStable)
     CHECK(a != c);
     CHECK(a.size() == 64u);
     CHECK(HmacUtils::hmacSha256Hex(key, "K7QM3XZP9WTE") != a);
+}
+
+DROGON_TEST(MagmaTransactionFeeCalculation)
+{
+    Json::Value config(Json::objectValue);
+    config["HubtelPaymentApi"]["FeesInPercentage"] = 2;
+
+    data_support::services::magma::TransactionFeeSplit split;
+    CHECK(data_support::services::magma::calculateTransactionFee(config, 100.0, 85.0, split));
+    CHECK(split.percentage == 2.0);
+    CHECK(split.fee == 2.0);
+    CHECK(split.net == 83.0);
+
+    // Amounts round to pesewas.
+    config["HubtelPaymentApi"]["FeesInPercentage"] = 2.5;
+    CHECK(data_support::services::magma::calculateTransactionFee(config, 10.01, 8.50, split));
+    CHECK(split.fee == 0.25);
+    CHECK(split.net == 8.25);
+
+    // Missing configuration is backward-compatible and means no fee.
+    Json::Value noFee(Json::objectValue);
+    CHECK(data_support::services::magma::calculateTransactionFee(noFee, 10.0, 8.5, split));
+    CHECK(split.fee == 0.0);
+    CHECK(split.net == 8.5);
+
+    config["HubtelPaymentApi"]["FeesInPercentage"] = 101;
+    CHECK(!data_support::services::magma::calculateTransactionFee(config, 10.0, 8.5, split));
 }
 
 DROGON_TEST(MagmaSecureEquals)
@@ -285,4 +313,32 @@ DROGON_TEST(MagmaCheckoutIntentDtoBeneficiary)
     const auto dto2 = data_support::dto::magma_net::CheckoutIntentDto::fromJson(missing);
     CHECK(dto2.beneficiaryMsisdn.empty());
     CHECK(dto2.source == "WEB");
+}
+
+DROGON_TEST(MagmaCheckoutIntentDtoProvider)
+{
+    // The USSD service passes the network the shortcode was dialed on; the
+    // billing service maps it to the Hubtel MoMo channel. Parsing stays
+    // lenient — unknown values are refused at the service boundary.
+    Json::Value json;
+    json["zoneId"] = "zone-1";
+    json["planId"] = "plan-1";
+    json["msisdn"] = "0244256444";
+    json["provider"] = "mtn";
+    json["beneficiaryMsisdn"] = "";
+
+    const auto dto = data_support::dto::magma_net::CheckoutIntentDto::fromJson(json);
+    CHECK(dto.provider == "mtn");
+
+    Json::Value emptyZone;
+    emptyZone["zoneId"] = "";
+    emptyZone["planId"] = "plan-1";
+    emptyZone["provider"] = "airtel";
+    const auto dto2 = data_support::dto::magma_net::CheckoutIntentDto::fromJson(emptyZone);
+    CHECK(dto2.zoneId.empty());
+    CHECK(dto2.provider == "airtel");
+
+    Json::Value missing;
+    const auto dto3 = data_support::dto::magma_net::CheckoutIntentDto::fromJson(missing);
+    CHECK(dto3.provider.empty());
 }

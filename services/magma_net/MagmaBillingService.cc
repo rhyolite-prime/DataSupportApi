@@ -12,6 +12,7 @@
 
 #include "dto/DirectReceiveMoneyDto.h"
 #include "MagmaAccountRules.h"
+#include "MagmaFeeRules.h"
 #include "MagmaRadiusService.h"
 #include "MagmaSettings.h"
 #include "plugins/DataSupportServicePlugin.h"
@@ -254,14 +255,38 @@ namespace data_support::services {
         // session, not a hotspot device). Server-set; never from the body.
         const std::string source =
             lowerCopy(trimCopy(dto.source)) == "ussd" ? "USSD" : "WEB";
+        // USSD callers pass `provider` — the network the shortcode was dialed
+        // on ('mtn' | 'vodafone' | 'telecel' | 'airtel'). Map it to a canonical
+        // payment method; an unrecognised network is refused, never guessed.
+        // Without one we keep the MOMO_MTN default (or an explicit
+        // paymentMethod) for backwards compatibility.
+        std::string paymentMethod = dto.paymentMethod;
+        if (source == "USSD") {
+            const std::string provider = lowerCopy(trimCopy(dto.provider));
+            if (!provider.empty()) {
+                if (provider == "mtn") {
+                    paymentMethod = "MOMO_MTN";
+                } else if (provider == "vodafone") {
+                    paymentMethod = "MOMO_VODAFONE";
+                } else if (provider == "telecel") {
+                    paymentMethod = "MOMO_TELECEL";
+                } else if (provider == "airtel") {
+                    paymentMethod = "MOMO_AIRTELTIGO";
+                } else {
+                    co_return errorResponse(
+                        "Unsupported provider. Use mtn, vodafone, telecel or airtel.");
+                }
+            }
+        }
         // The plan and zone arrive by row id; the codes are resolved below.
-        if (dto.zoneId.empty() || dto.planId.empty() ||
-            (source == "WEB" && dto.mac.empty())) {
+        // The zone may be empty on USSD (the buyer dialed a shared shortcode):
+        // the tenant's oldest LIVE zone is billed instead. WEB requires one.
+        if (dto.planId.empty() || (source == "WEB" && (dto.zoneId.empty() || dto.mac.empty()))) {
             co_return errorResponse(source == "WEB"
                                         ? "zoneId, planId and mac are required"
-                                        : "zoneId and planId are required");
+                                        : "planId is required");
         }
-        if (!isUuid(dto.zoneId) || !isUuid(dto.planId)) {
+        if ((!dto.zoneId.empty() && !isUuid(dto.zoneId)) || !isUuid(dto.planId)) {
             co_return errorResponse("zoneId and planId must be valid ids");
         }
         const bool authenticated = !dto.subscriberId.empty();
@@ -298,21 +323,34 @@ namespace data_support::services {
                                  ? true
                                  : co_await magma::rateLimit("checkout:" + dto.mac, 10, 600);
         if (!allowed) {
-            co_return errorResponse("Too many checkout attempts. Please wait a few minutes.");
+            co_return errorResponse("Too many payment attempts. Please wait a few minutes.");
         }
         if (!authenticated) {
             const bool allowedPhone = co_await magma::rateLimit("checkout:msisdn:" + msisdn, 10, 600);
             if (!allowedPhone) {
-                co_return errorResponse("Too many checkout attempts. Please wait a few minutes.");
+                co_return errorResponse("Too many payment attempts. Please wait a few minutes.");
             }
         }
 
         try {
             auto db = app().getDbClient();
 
+            // USSD buyers dial a shared shortcode with no zone in sight:
+            // bill the tenant's oldest LIVE zone (the provisioned default,
+            // matching MagmaAccountService's fallback).
+            std::string effectiveZoneId = dto.zoneId;
+            if (effectiveZoneId.empty()) {
+                auto defaultZones = co_await db->execSqlCoro(
+                    "SELECT id FROM magma_zones WHERE business_id=$1 AND status='LIVE' "
+                    "ORDER BY created_at ASC LIMIT 1", dto.businessId);
+                if (defaultZones.empty()) {
+                    co_return errorResponse("No live zone is configured for this business");
+                }
+                effectiveZoneId = defaultZones[0]["id"].as<std::string>();
+            }
             auto zoneRows = co_await db->execSqlCoro(
                 "SELECT id, business_id, zone_code, name, status FROM magma_zones "
-                "WHERE id=$1 AND business_id=$2 LIMIT 1", dto.zoneId, dto.businessId);
+                "WHERE id=$1 AND business_id=$2 LIMIT 1", effectiveZoneId, dto.businessId);
             if (zoneRows.empty()) {
                 co_return errorResponse("Unknown zone");
             }
@@ -337,7 +375,9 @@ namespace data_support::services {
             const std::string planCode = planRows[0]["plan_code"].as<std::string>();
             const double price = std::stod(planRows[0]["price"].as<std::string>());
 
-            if (co_await subscribers_.isDeviceBlocked(businessId, dto.mac)) {
+            // USSD checkout has no hotspot device MAC; only perform this check
+            // when a device identity was supplied (WEB checkout).
+            if (!dto.mac.empty() && co_await subscribers_.isDeviceBlocked(businessId, dto.mac)) {
                 co_return errorResponse("This device has been blocked. Contact support.");
             }
 
@@ -364,7 +404,7 @@ namespace data_support::services {
                 subscriberName = rows[0]["full_name"].isNull() ? ""
                                                                : rows[0]["full_name"].as<std::string>();
                 subscriberEmail = rows[0]["email"].isNull() ? "" : rows[0]["email"].as<std::string>();
-                if (subscriberMsisdn.empty() && lowerCopy(dto.paymentMethod) != "card") {
+                if (subscriberMsisdn.empty() && lowerCopy(paymentMethod) != "card") {
                     co_return errorResponse("This account has no phone number. Add one before paying with mobile money.");
                 }
             } else {
@@ -417,6 +457,17 @@ namespace data_support::services {
                 // provisioning time; the payer prompt already captured its own.
             }
 
+            const bool taxInclusive = planRows[0]["tax_inclusive"].isNull()
+                                          ? true
+                                          : planRows[0]["tax_inclusive"].as<bool>();
+            const TaxSplit tax = splitTax(price, taxInclusive);
+            const Json::Value businessConfiguration = co_await magma::businessConfig(businessId);
+            magma::TransactionFeeSplit fee;
+            if (!magma::calculateTransactionFee(businessConfiguration, price, tax.net, fee)) {
+                co_return errorResponse(
+                    "Invalid HubtelPaymentApi.FeesInPercentage configuration; use a number from 0 to 100");
+            }
+
             const std::string intentId = newId();
             const std::string transactionId = newId();
             const std::string internalReference = reference("MG");
@@ -430,21 +481,17 @@ namespace data_support::services {
                 intentId, businessId, zoneId, planId, dto.mac, dto.ip, subscriberMsisdn, subscriberId,
                 transactionId, source, sqlInt(MagmaSettings::instance().checkoutTtlSeconds));
 
-            const bool taxInclusive = planRows[0]["tax_inclusive"].isNull()
-                                          ? true
-                                          : planRows[0]["tax_inclusive"].as<bool>();
-            const TaxSplit tax = splitTax(price, taxInclusive);
             co_await db->execSqlCoro(
                 "INSERT INTO magma_transactions (id, business_id, subscriber_id, purpose, amount, "
-                "tax_amount, net_amount, tax_breakdown, payment_method, provider, internal_reference, "
-                "status, payer_msisdn) VALUES ($1,$2,$3,'BUNDLE',$4,$5,$6,$7,$8,$9,$10,'PENDING',$11)",
-                transactionId, businessId, subscriberId, price, tax.tax, tax.net,
-                toJsonString(tax.breakdown), dto.paymentMethod, provider, internalReference,
+                "transaction_fee, tax_amount, net_amount, tax_breakdown, payment_method, provider, "
+                "internal_reference, status, payer_msisdn) "
+                "VALUES ($1,$2,$3,'BUNDLE',$4,$5,$6,$7,$8,$9,$10,$11,'PENDING',$12)",
+                transactionId, businessId, subscriberId, price, fee.fee, tax.tax, fee.net,
+                toJsonString(tax.breakdown), paymentMethod, provider, internalReference,
                 payerMsisdn);
 
             const std::string callbackUrl =
-                MagmaSettings::instance().portalBaseUrl + "/api/v1/magma/webhooks/" +
-                lowerCopy(provider) + "/checkout";
+                MagmaSettings::instance().apiBaseUrl + "/api/v1/magma/webhooks/checkout";
 
             // Kick off payment. Either way the caller learns how the buyer is
             // expected to pay:
@@ -465,7 +512,7 @@ namespace data_support::services {
             } else if (source == "USSD") {
                 auto plugin = drogon::app().getPlugin<data_support::plugins::DataSupportServicePlugin>();
                 auto &hubtel = plugin->getHubtelApi();
-                const std::string channel = MagmaPayService::normaliseChannel(dto.paymentMethod);
+                const std::string channel = MagmaPayService::normaliseChannel(paymentMethod);
                 dto::DirectReceiveMoneyDto receiveDto;
                 receiveDto.setCustomerName(payerName.empty() ? "MagmaNet Customer" : payerName);
                 receiveDto.setCustomerMsisdn(payerMsisdn);
@@ -530,6 +577,9 @@ namespace data_support::services {
             result["transactionId"] = transactionId;
             result["internalReference"] = internalReference;
             result["amount"] = price;
+            result["transactionFeePercentage"] = fee.percentage;
+            result["transactionFee"] = fee.fee;
+            result["netAmount"] = fee.net;
             result["currency"] = MagmaSettings::instance().defaultCurrency;
             result["plan"] = planCode;
             result["planId"] = planId;
@@ -544,7 +594,7 @@ namespace data_support::services {
             if (source == "USSD") {
                 // The USSD menu reads this message out to the caller.
                 result["message"] = payment.message;
-                result["channel"] = MagmaPayService::normaliseChannel(dto.paymentMethod);
+                result["channel"] = MagmaPayService::normaliseChannel(paymentMethod);
             } else {
                 // The web frontend redirects the buyer to this URL.
                 result["checkoutUrl"] = payment.targetUrl;
@@ -1169,7 +1219,8 @@ namespace data_support::services {
             if (pageSize < 1 || pageSize > 200) pageSize = 50;
 
             auto rows = co_await db->execSqlCoro(
-                "SELECT t.id, t.purpose, t.amount, t.tax_amount, t.currency, t.payment_method, "
+                "SELECT t.id, t.purpose, t.amount, t.transaction_fee, t.tax_amount, t.net_amount, "
+                "t.currency, t.payment_method, "
                 "t.provider, t.provider_reference, t.internal_reference, t.status, t.payer_msisdn, "
                 "t.initiated_at, t.paid_at, sub.msisdn, z.zone_code, p.name AS plan_name "
                 "FROM magma_transactions t "
@@ -1209,7 +1260,10 @@ namespace data_support::services {
                 "COALESCE(SUM(amount) FILTER (WHERE created_at >= date_trunc('month', now())),0) AS month, "
                 "COUNT(*) FILTER (WHERE status='SUCCESS') AS successful, "
                 "COUNT(*) FILTER (WHERE status='FAILED') AS failed, "
-                "COALESCE(SUM(amount) FILTER (WHERE status='SUCCESS'),0) AS gross "
+                "COALESCE(SUM(amount) FILTER (WHERE status='SUCCESS'),0) AS gross, "
+                "COALESCE(SUM(transaction_fee) FILTER (WHERE status='SUCCESS'),0) AS transaction_fees, "
+                "COALESCE(SUM(COALESCE(net_amount, amount - tax_amount - transaction_fee)) "
+                "FILTER (WHERE status='SUCCESS'),0) AS net "
                 "FROM magma_transactions WHERE business_id=$1 "
                 "AND created_at >= COALESCE(NULLIF($2,'')::timestamptz, now() - interval '30 days') "
                 "AND created_at <= COALESCE(NULLIF($3,'')::timestamptz, now())", businessId, from, to);
