@@ -31,11 +31,17 @@ psql "$DATABASE_URL" -f migrations/0004_partitioning.sql
 psql "$DATABASE_URL" -f migrations/0005_subscriber_accounts.sql
 psql "$DATABASE_URL" -f migrations/0006_subscriber_pin.sql
 psql "$DATABASE_URL" -f migrations/0007_checkout_source.sql
+psql "$DATABASE_URL" -f migrations/0008_transaction_fees.sql
 ```
 
 `0007` tracks where a checkout came from (`magma_checkout_intents.source`: `WEB`
 or `USSD`) and relaxes `mac_address` to nullable (USSD buyers have no hotspot
-device yet). Existing rows default to `WEB`.
+device yet). Existing rows default to `WEB`. `0008` adds `magma_transactions.transaction_fee`.
+For new bundle checkouts, the service reads `HubtelPaymentApi.FeesInPercentage` from
+the tenant's `business_accounts.configuration_data`, calculates the fee on the charged
+gross amount (for example `2` means 2%), and stores `net_amount` as tax-exclusive revenue
+minus that fee. If the setting is missing it defaults to zero; invalid values are rejected.
+Existing transactions retain a zero fee.
 
 ### Checkout channels and buying for someone else
 
@@ -149,7 +155,7 @@ Per-tenant payment credentials live in `business_accounts.configuration_data`:
 
 ```json
 {
-  "HubtelPaymentApi": {"ApiIdOrUsername": "...", "ApiKeyOrPassword": "...", "PosSalesAccountId": "..."},
+  "HubtelPaymentApi": {"ApiIdOrUsername": "...", "ApiKeyOrPassword": "...", "PosSalesAccountId": "...", "FeesInPercentage": 2},
   "HubtelSmsApi":     {"ApiIdOrUsername": "...", "ApiKeyOrPassword": "...", "SenderId": "MagmaNet"},
   "RhyoliteSmsApi":   {"BaseUrl": "https://sms-api.rhyoliteprime.com", "ApiKey": "...", "DeviceId": "...", "SimSlot": 2, "Ttl": 3600},
   "PaystackApi":      {"ApiKey": "sk_live_..."}
@@ -219,7 +225,7 @@ address `10.200.1.1`, `service=login` (inert unless `/user aaa` uses RADIUS):
 ### Subscriber accounts (MSISDN + password + PIN)
 
 `migrations/0005_subscriber_accounts.sql` turns a subscriber into an **account**;
-`migrations/0006_subscriber_pin.sql` adds the PIN; `migrations/0007_checkout_source.sql` adds the checkout `source` and relaxes `mac_address`.
+`migrations/0006_subscriber_pin.sql` adds the PIN; `migrations/0007_checkout_source.sql` adds checkout `source` and relaxes `mac_address`; `migrations/0008_transaction_fees.sql` adds the fee column.
 Vouchers and cash sales still work; they now credit the account instead of
 minting a throw-away network identity.
 
