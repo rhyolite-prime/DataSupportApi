@@ -15,6 +15,7 @@ namespace data_support::services {
         // Portal / public URLs
         std::string portalBaseUrl;
         std::string portalOrigin;
+        std::string apiBaseUrl;
 
         // RADIUS (FreeRADIUS on the VPS, reached over the WireGuard subnet)
         std::string radiusHost;

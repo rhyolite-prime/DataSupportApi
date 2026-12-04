@@ -57,13 +57,14 @@ namespace data_support::services {
     }
 
     void MagmaSettings::reload() {
-        const Json::Value &config = drogon::app().getCustomConfig()["magma_net"];
+        const Json::Value &config = drogon::app().getCustomConfig()["MagmaNet"];
         const Json::Value &radius = config["radius"];
         const Json::Value &routeros = config["routeros"];
         const Json::Value &jobs = config["jobs"];
 
         portalBaseUrl = stringField(config, "portalBaseUrl", "https://portal.magmanet.gh");
         portalOrigin = stringField(config, "portalOrigin", portalBaseUrl);
+        apiBaseUrl = stringField(config, "ApiBaseUrl", "https://ultra-magnus.rhyoliteprime.com");
 
         radiusHost = stringField(radius, "host", "127.0.0.1");
         radiusAuthPort = intField(radius, "authPort", 1812);

@@ -491,8 +491,7 @@ namespace data_support::services {
                 payerMsisdn);
 
             const std::string callbackUrl =
-                MagmaSettings::instance().portalBaseUrl + "/api/v1/magma/webhooks/" +
-                lowerCopy(provider) + "/checkout";
+                MagmaSettings::instance().apiBaseUrl + "/api/v1/magma/webhooks/checkout";
 
             // Kick off payment. Either way the caller learns how the buyer is
             // expected to pay:
