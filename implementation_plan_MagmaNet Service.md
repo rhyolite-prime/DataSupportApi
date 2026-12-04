@@ -561,8 +561,9 @@ CREATE TABLE magma_transactions (
     voucher_id         UUID,
     purpose            VARCHAR(24) NOT NULL,               -- BUNDLE|TOPUP|VOUCHER_STOCK|SETTLEMENT|REFUND
     amount             NUMERIC(12,2) NOT NULL,
+    transaction_fee    NUMERIC(12,2) NOT NULL DEFAULT 0, -- provider fee from HubtelPaymentApi.FeesInPercentage
     tax_amount         NUMERIC(12,2) DEFAULT 0,
-    net_amount         NUMERIC(12,2),
+    net_amount         NUMERIC(12,2), -- tax-exclusive revenue less transaction_fee
     tax_breakdown      JSONB,
     currency           CHAR(3) DEFAULT 'GHS',
     payment_method     VARCHAR(24),                        -- MOMO_MTN|MOMO_TELECEL|MOMO_AT|CARD|CASH|WALLET

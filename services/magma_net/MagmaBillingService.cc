@@ -12,6 +12,7 @@
 
 #include "dto/DirectReceiveMoneyDto.h"
 #include "MagmaAccountRules.h"
+#include "MagmaFeeRules.h"
 #include "MagmaRadiusService.h"
 #include "MagmaSettings.h"
 #include "plugins/DataSupportServicePlugin.h"
@@ -454,6 +455,17 @@ namespace data_support::services {
                 // provisioning time; the payer prompt already captured its own.
             }
 
+            const bool taxInclusive = planRows[0]["tax_inclusive"].isNull()
+                                          ? true
+                                          : planRows[0]["tax_inclusive"].as<bool>();
+            const TaxSplit tax = splitTax(price, taxInclusive);
+            const Json::Value businessConfiguration = co_await magma::businessConfig(businessId);
+            magma::TransactionFeeSplit fee;
+            if (!magma::calculateTransactionFee(businessConfiguration, price, tax.net, fee)) {
+                co_return errorResponse(
+                    "Invalid HubtelPaymentApi.FeesInPercentage configuration; use a number from 0 to 100");
+            }
+
             const std::string intentId = newId();
             const std::string transactionId = newId();
             const std::string internalReference = reference("MG");
@@ -467,15 +479,12 @@ namespace data_support::services {
                 intentId, businessId, zoneId, planId, dto.mac, dto.ip, subscriberMsisdn, subscriberId,
                 transactionId, source, sqlInt(MagmaSettings::instance().checkoutTtlSeconds));
 
-            const bool taxInclusive = planRows[0]["tax_inclusive"].isNull()
-                                          ? true
-                                          : planRows[0]["tax_inclusive"].as<bool>();
-            const TaxSplit tax = splitTax(price, taxInclusive);
             co_await db->execSqlCoro(
                 "INSERT INTO magma_transactions (id, business_id, subscriber_id, purpose, amount, "
-                "tax_amount, net_amount, tax_breakdown, payment_method, provider, internal_reference, "
-                "status, payer_msisdn) VALUES ($1,$2,$3,'BUNDLE',$4,$5,$6,$7,$8,$9,$10,'PENDING',$11)",
-                transactionId, businessId, subscriberId, price, tax.tax, tax.net,
+                "transaction_fee, tax_amount, net_amount, tax_breakdown, payment_method, provider, "
+                "internal_reference, status, payer_msisdn) "
+                "VALUES ($1,$2,$3,'BUNDLE',$4,$5,$6,$7,$8,$9,$10,$11,'PENDING',$12)",
+                transactionId, businessId, subscriberId, price, fee.fee, tax.tax, fee.net,
                 toJsonString(tax.breakdown), paymentMethod, provider, internalReference,
                 payerMsisdn);
 
@@ -567,6 +576,9 @@ namespace data_support::services {
             result["transactionId"] = transactionId;
             result["internalReference"] = internalReference;
             result["amount"] = price;
+            result["transactionFeePercentage"] = fee.percentage;
+            result["transactionFee"] = fee.fee;
+            result["netAmount"] = fee.net;
             result["currency"] = MagmaSettings::instance().defaultCurrency;
             result["plan"] = planCode;
             result["planId"] = planId;
@@ -1206,7 +1218,8 @@ namespace data_support::services {
             if (pageSize < 1 || pageSize > 200) pageSize = 50;
 
             auto rows = co_await db->execSqlCoro(
-                "SELECT t.id, t.purpose, t.amount, t.tax_amount, t.currency, t.payment_method, "
+                "SELECT t.id, t.purpose, t.amount, t.transaction_fee, t.tax_amount, t.net_amount, "
+                "t.currency, t.payment_method, "
                 "t.provider, t.provider_reference, t.internal_reference, t.status, t.payer_msisdn, "
                 "t.initiated_at, t.paid_at, sub.msisdn, z.zone_code, p.name AS plan_name "
                 "FROM magma_transactions t "
@@ -1246,7 +1259,10 @@ namespace data_support::services {
                 "COALESCE(SUM(amount) FILTER (WHERE created_at >= date_trunc('month', now())),0) AS month, "
                 "COUNT(*) FILTER (WHERE status='SUCCESS') AS successful, "
                 "COUNT(*) FILTER (WHERE status='FAILED') AS failed, "
-                "COALESCE(SUM(amount) FILTER (WHERE status='SUCCESS'),0) AS gross "
+                "COALESCE(SUM(amount) FILTER (WHERE status='SUCCESS'),0) AS gross, "
+                "COALESCE(SUM(transaction_fee) FILTER (WHERE status='SUCCESS'),0) AS transaction_fees, "
+                "COALESCE(SUM(COALESCE(net_amount, amount - tax_amount - transaction_fee)) "
+                "FILTER (WHERE status='SUCCESS'),0) AS net "
                 "FROM magma_transactions WHERE business_id=$1 "
                 "AND created_at >= COALESCE(NULLIF($2,'')::timestamptz, now() - interval '30 days') "
                 "AND created_at <= COALESCE(NULLIF($3,'')::timestamptz, now())", businessId, from, to);
