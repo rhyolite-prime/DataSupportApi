@@ -1344,7 +1344,7 @@ maker-checker approval above a configurable threshold.
 | Payments | Verify provider signature/IP, verify amount and currency, idempotency keys, 24 h replay window |
 | Vouchers | 60-bit codes, HMAC lookup, constant-time compare, attempt lockout, AES-GCM for re-issue |
 | Agent/staff | bcrypt PINs, lockout after 5 failures, OTP for high-value actions, RBAC on every endpoint |
-| Secrets | All keys from environment (`MAGMA_VOUCHER_KEY`, `MAGMA_HMAC_KEY`, `MAGMA_RADIUS_SECRET`), **never** in committed `config.json` |
+| Secrets | MagmaNet runtime keys from `config.json → custom_config.magma_net`; deployment config is private and must not expose production secrets |
 | Data at rest | Ghana Card and PPPoE secrets AES-GCM encrypted; MSISDN masked in logs |
 | Audit | Every admin/agent mutation recorded in `magma_audit_log` with actor and IP |
 | Logging | No browsing content, no full URLs from `link-orig`; log zone, username, bytes, result only |
@@ -1497,25 +1497,34 @@ docs/magma_net/runbook.md                          (NOC procedures, on-call)
 | `services/magma_net/MagmaNetService.cc` | Full implementation |
 | `plugins/DataSupportServicePlugin.{h,cc}` | Register `MagmaNetService` and its collaborators |
 | `CMakeLists.txt` | Add new sources (or switch to `aux_source_directory(services ...)` to stop hand-listing) |
-| `config.json` / `config.yaml` | `magma_net` block: portal URL, RADIUS endpoints, RouterOS defaults, job intervals; **secrets by env var only** |
+| `config.json` | `custom_config.magma_net` block: all MagmaNet runtime settings, including secrets and sandbox mode; protect deployment-specific config and restart after edits |
 | `models/*` | Regenerate with `drogon_ctl` after migrations |
 | `main.cc` | Nothing required; ensure CORS allows the portal origin |
 | `test/` | New MagmaNet test target and fixtures |
 
 ### Config sketch
 
-```json
-"magma_net": {
-  "portalBaseUrl": "https://portal.magmanet.gh",
-  "radius": { "host": "10.200.0.2", "authPort": 1812, "acctPort": 1813,
-              "coaPort": 3799, "nasIdPrefix": "mg", "secretEnv": "MAGMA_RADIUS_SECRET" },
-  "routeros": { "restPort": 443, "timeoutMs": 4000, "retries": 2, "verifyTls": false },
-  "voucher": { "codeLength": 12, "cipherKeyEnv": "MAGMA_VOUCHER_KEY" },
-  "jobs": { "usageEnforcementSec": 60, "healthSweepSec": 120,
-            "reconcilePaymentsSec": 90, "invoiceHour": 2 },
-  "degradedMode": { "allowLocalVoucherCache": false }
+```jsonc
+"custom_config": {
+  "magma_net": {
+    "portalBaseUrl": "https://portal.magmanet.gh",
+    "portalOrigin": "https://portal.magmanet.gh",
+    "secretsKey": "<private stable key, 32+ chars>",
+    "hmacKey": "<private stable key>",
+    "voucherPepper": "<private stable key>",
+    "internalSecret": "<private stable secret>",
+    "sandboxPayments": true,
+    "radius": { "host": "10.200.0.2", "authPort": 1812, "acctPort": 1813,
+                "coaPort": 3799, "schema": "radius", "secret": "<RADIUS shared secret>" },
+    "routeros": { "scheme": "http", "port": 80, "timeoutMs": 5000 },
+    "jobs": { "enabled": true, "usageEnforcementSec": 60,
+              "healthSweepSec": 120, "reconcilePaymentsSec": 90, "invoiceHour": 2 }
+  }
 }
 ```
+
+All MagmaNet runtime values are read from this `custom_config.magma_net` block;
+there are no environment-variable overrides. Restart the API after changing values.
 
 ---
 
@@ -1570,7 +1579,7 @@ docs/magma_net/runbook.md                          (NOC procedures, on-call)
   their statement.
 - An operator can see every zone's devices, live sessions, revenue and alerts on one page.
 - The API can be restarted during a session without dropping that user.
-- Every admin action is audited; every secret is in an environment variable.
+- Every admin action is audited; MagmaNet process secrets are stored in the protected `config.json → custom_config.magma_net` deployment config.
 - A second zone can be onboarded with configuration only — no code changes.
 
 ---
@@ -1631,8 +1640,8 @@ matrix and the rule for new code: `MagmaNet_Roadmap.md` §10.5.
 ### Known gates before production
 1. Build in CI or locally with Drogon installed — this sandbox has no Drogon/PostgreSQL headers, so
    the C++ was reviewed by inspection only.
-2. Fill `MAGMA_*` secrets; without `MAGMA_SECRETS_KEY` encrypted columns are unreadable after restart.
-3. Provide live Hubtel/Paystack credentials and set `MAGMA_SANDBOX_PAYMENTS=false`.
+2. Set the stable secrets in `config.json → custom_config.magma_net`; without `secretsKey` encrypted columns are unreadable after restart.
+3. Provide live Hubtel/Paystack credentials and set `custom_config.magma_net.sandboxPayments` to `false`.
 4. Decide hub-and-spoke WireGuard addressing per gateway and keep `magma_devices.tunnel_ip` in sync
    with `radius.nas`.
 5. Confirm the deployed AP SKU — `mANTBox ax 15s` (complete base station, 18–28 V passive PoE) versus a

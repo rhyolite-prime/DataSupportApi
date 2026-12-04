@@ -51,8 +51,8 @@ level of the envelope for the menu to read out. The USSD payload is
 empty (the buyer dialed a shared shortcode; the tenant's oldest LIVE zone is
 billed), and `provider` is the network the code was dialed on (`mtn` /
 `vodafone` / `telecel` / `airtel`), mapped to Hubtel's MoMo channel; anything
-else is rejected. Sandbox mode (`MAGMA_SANDBOX_PAYMENTS=true`) skips Hubtel
-entirely and provisions immediately for both.
+else is rejected. Sandbox mode (`custom_config.magma_net.sandboxPayments: true`
+in `config.json`) skips Hubtel entirely and provisions immediately for both.
 
 All checkout channels accept `beneficiaryMsisdn`/`beneficiaryName`: the plan is
 credited to the beneficiary's account — topped up if it exists, opened if
@@ -96,25 +96,17 @@ outbox events and zone costs.
 ```bash
 psql "$DATABASE_URL" \
      -v business_id="<business uuid>" \
-     -v secrets_key="$MAGMA_SECRETS_KEY" \
-     -v hmac_key="$MAGMA_HMAC_KEY" \
-     -v pepper="$MAGMA_VOUCHER_PEPPER" \
+     -v secrets_key='<copy custom_config.magma_net.secretsKey>' \
+     -v hmac_key='<copy custom_config.magma_net.hmacKey>' \
+     -v pepper='<copy custom_config.magma_net.voucherPepper>' \
      -f seeds/magma_demo_data.sql
 ```
 
-Pass the **running** keys, otherwise the seeded voucher codes and device secrets
-cannot be decrypted by the API.
-
-`-v` only defines a psql variable; the script reads it as `:'secrets_key'`. If you
-leave the flags out, the script falls back to these literal defaults — which are
-exactly the values to hand the API, so the two agree:
-
-```bash
-export MAGMA_SECRETS_KEY='magmanet-demo-secrets-key-32-chars!'
-export MAGMA_HMAC_KEY='magmanet-demo-hmac-key'
-export MAGMA_VOUCHER_PEPPER='magmanet-demo-voucher-pepper'
-psql "$DATABASE_URL" -f seeds/magma_demo_data.sql
-```
+Pass the same keys configured in `config.json → custom_config.magma_net`,
+otherwise seeded voucher codes and device secrets cannot be read by the API.
+The psql variables are optional; if omitted, the seed script falls back to its
+demo defaults. To use those defaults, temporarily set the matching demo values
+in your local `custom_config.magma_net` block before starting the API.
 
 `"$DATABASE_URL"` is any libpq connection string, e.g.
 `postgresql://postgres:secret@localhost:5432/datasupport`; if you don't have that
@@ -134,19 +126,24 @@ idempotent, and never deletes anything. It prints the fixed test credentials:
 
 ## 2. Secrets and configuration
 
-`config.json → custom_config.magma_net` holds non-secret defaults. Production
-must set:
+All MagmaNet runtime settings are read from `config.json → custom_config.magma_net`;
+there are no MagmaNet OS environment-variable overrides. Edit that block and
+restart the API to apply changes. Use deployment-specific, stable secret values
+and protect the config file (do not commit production secrets).
 
-| Variable | Purpose |
+| Config key | Purpose |
 | --- | --- |
-| `MAGMA_SECRETS_KEY` | AES-256 key for encrypted columns (RADIUS secrets, API passwords, Ghana Card, voucher codes) |
-| `MAGMA_HMAC_KEY` | voucher-code hashes + portal/agent/staff tokens |
-| `MAGMA_VOUCHER_PEPPER` | additional pepper mixed into voucher hashes |
-| `MAGMA_INTERNAL_SECRET` | `X-Magma-Internal-Secret` for job + device endpoints |
-| `MAGMA_SANDBOX_PAYMENTS` | `true` shorts out Hubtel/Paystack and activates plans immediately |
+| `secretsKey` | AES-256 key for encrypted columns (RADIUS secrets, API passwords, Ghana Card, voucher codes); use at least 32 characters |
+| `hmacKey` | voucher-code hashes + portal/agent/staff tokens |
+| `voucherPepper` | additional pepper mixed into voucher hashes |
+| `internalSecret` | `X-Magma-Internal-Secret` for job + device endpoints |
+| `sandboxPayments` | `true` skips Hubtel/Paystack and activates plans immediately; `false` uses live providers |
+| `radius.secret` | Default RADIUS shared secret |
+| Other keys | URLs, ports, taxes, TTLs, job intervals, currency and RouterOS defaults (see the complete example in `config.json`) |
 
-Losing `MAGMA_SECRETS_KEY` makes existing encrypted values unreadable — back it
-up with the database.
+Losing `secretsKey` makes existing encrypted values unreadable — back it up
+securely with the database. Empty or missing encryption/HMAC keys cause ephemeral
+keys to be generated, which are not suitable for production.
 
 Per-tenant payment credentials live in `business_accounts.configuration_data`:
 
@@ -404,7 +401,7 @@ Register the Quartz callbacks once after deployment:
 
 ```bash
 curl -X POST "$API/api/v1/magma/internal/jobs/register-schedules" \
-  -H "X-Magma-Internal-Secret: $MAGMA_INTERNAL_SECRET"
+  -H "X-Magma-Internal-Secret: <custom_config.magma_net.internalSecret>"
 ```
 
 | Callback | Suggested schedule | Work |
@@ -495,7 +492,7 @@ CSV.
 
 Provider callbacks are **verification-first**: the API re-queries Hubtel or
 Paystack before provisioning, then activates exactly once. Sandbox mode
-(`MAGMA_SANDBOX_PAYMENTS=true`) skips the provider round-trip.
+(`custom_config.magma_net.sandboxPayments: true` in `config.json`) skips the provider round-trip.
 
 ## 9. Operations
 
