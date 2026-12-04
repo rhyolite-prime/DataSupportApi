@@ -254,14 +254,38 @@ namespace data_support::services {
         // session, not a hotspot device). Server-set; never from the body.
         const std::string source =
             lowerCopy(trimCopy(dto.source)) == "ussd" ? "USSD" : "WEB";
+        // USSD callers pass `provider` — the network the shortcode was dialed
+        // on ('mtn' | 'vodafone' | 'telecel' | 'airtel'). Map it to a canonical
+        // payment method; an unrecognised network is refused, never guessed.
+        // Without one we keep the MOMO_MTN default (or an explicit
+        // paymentMethod) for backwards compatibility.
+        std::string paymentMethod = dto.paymentMethod;
+        if (source == "USSD") {
+            const std::string provider = lowerCopy(trimCopy(dto.provider));
+            if (!provider.empty()) {
+                if (provider == "mtn") {
+                    paymentMethod = "MOMO_MTN";
+                } else if (provider == "vodafone") {
+                    paymentMethod = "MOMO_VODAFONE";
+                } else if (provider == "telecel") {
+                    paymentMethod = "MOMO_TELECEL";
+                } else if (provider == "airtel") {
+                    paymentMethod = "MOMO_AIRTELTIGO";
+                } else {
+                    co_return errorResponse(
+                        "Unsupported provider. Use mtn, vodafone, telecel or airtel.");
+                }
+            }
+        }
         // The plan and zone arrive by row id; the codes are resolved below.
-        if (dto.zoneId.empty() || dto.planId.empty() ||
-            (source == "WEB" && dto.mac.empty())) {
+        // The zone may be empty on USSD (the buyer dialed a shared shortcode):
+        // the tenant's oldest LIVE zone is billed instead. WEB requires one.
+        if (dto.planId.empty() || (source == "WEB" && (dto.zoneId.empty() || dto.mac.empty()))) {
             co_return errorResponse(source == "WEB"
                                         ? "zoneId, planId and mac are required"
-                                        : "zoneId and planId are required");
+                                        : "planId is required");
         }
-        if (!isUuid(dto.zoneId) || !isUuid(dto.planId)) {
+        if ((!dto.zoneId.empty() && !isUuid(dto.zoneId)) || !isUuid(dto.planId)) {
             co_return errorResponse("zoneId and planId must be valid ids");
         }
         const bool authenticated = !dto.subscriberId.empty();
@@ -310,9 +334,22 @@ namespace data_support::services {
         try {
             auto db = app().getDbClient();
 
+            // USSD buyers dial a shared shortcode with no zone in sight:
+            // bill the tenant's oldest LIVE zone (the provisioned default,
+            // matching MagmaAccountService's fallback).
+            std::string effectiveZoneId = dto.zoneId;
+            if (effectiveZoneId.empty()) {
+                auto defaultZones = co_await db->execSqlCoro(
+                    "SELECT id FROM magma_zones WHERE business_id=$1 AND status='LIVE' "
+                    "ORDER BY created_at ASC LIMIT 1", dto.businessId);
+                if (defaultZones.empty()) {
+                    co_return errorResponse("No live zone is configured for this business");
+                }
+                effectiveZoneId = defaultZones[0]["id"].as<std::string>();
+            }
             auto zoneRows = co_await db->execSqlCoro(
                 "SELECT id, business_id, zone_code, name, status FROM magma_zones "
-                "WHERE id=$1 AND business_id=$2 LIMIT 1", dto.zoneId, dto.businessId);
+                "WHERE id=$1 AND business_id=$2 LIMIT 1", effectiveZoneId, dto.businessId);
             if (zoneRows.empty()) {
                 co_return errorResponse("Unknown zone");
             }
@@ -364,7 +401,7 @@ namespace data_support::services {
                 subscriberName = rows[0]["full_name"].isNull() ? ""
                                                                : rows[0]["full_name"].as<std::string>();
                 subscriberEmail = rows[0]["email"].isNull() ? "" : rows[0]["email"].as<std::string>();
-                if (subscriberMsisdn.empty() && lowerCopy(dto.paymentMethod) != "card") {
+                if (subscriberMsisdn.empty() && lowerCopy(paymentMethod) != "card") {
                     co_return errorResponse("This account has no phone number. Add one before paying with mobile money.");
                 }
             } else {
@@ -439,7 +476,7 @@ namespace data_support::services {
                 "tax_amount, net_amount, tax_breakdown, payment_method, provider, internal_reference, "
                 "status, payer_msisdn) VALUES ($1,$2,$3,'BUNDLE',$4,$5,$6,$7,$8,$9,$10,'PENDING',$11)",
                 transactionId, businessId, subscriberId, price, tax.tax, tax.net,
-                toJsonString(tax.breakdown), dto.paymentMethod, provider, internalReference,
+                toJsonString(tax.breakdown), paymentMethod, provider, internalReference,
                 payerMsisdn);
 
             const std::string callbackUrl =
@@ -465,7 +502,7 @@ namespace data_support::services {
             } else if (source == "USSD") {
                 auto plugin = drogon::app().getPlugin<data_support::plugins::DataSupportServicePlugin>();
                 auto &hubtel = plugin->getHubtelApi();
-                const std::string channel = MagmaPayService::normaliseChannel(dto.paymentMethod);
+                const std::string channel = MagmaPayService::normaliseChannel(paymentMethod);
                 dto::DirectReceiveMoneyDto receiveDto;
                 receiveDto.setCustomerName(payerName.empty() ? "MagmaNet Customer" : payerName);
                 receiveDto.setCustomerMsisdn(payerMsisdn);
@@ -544,7 +581,7 @@ namespace data_support::services {
             if (source == "USSD") {
                 // The USSD menu reads this message out to the caller.
                 result["message"] = payment.message;
-                result["channel"] = MagmaPayService::normaliseChannel(dto.paymentMethod);
+                result["channel"] = MagmaPayService::normaliseChannel(paymentMethod);
             } else {
                 // The web frontend redirects the buyer to this URL.
                 result["checkoutUrl"] = payment.targetUrl;
