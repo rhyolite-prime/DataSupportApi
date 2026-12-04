@@ -1,8 +1,7 @@
 //
 // MagmaNet — runtime settings.
 //
-// Values come from config.json -> custom_config.magma_net, with secrets
-// overridable (and preferably supplied) through environment variables.
+// All values come from config.json -> custom_config.magma_net.
 //
 
 #ifndef DATASUPPORTAPI_MAGMASETTINGS_H

@@ -8,9 +8,9 @@
 --
 --   psql "$DATABASE_URL" \
 --        -v business_id="<business uuid>" \
---        -v secrets_key="$MAGMA_SECRETS_KEY" \
---        -v hmac_key="$MAGMA_HMAC_KEY" \
---        -v pepper="$MAGMA_VOUCHER_PEPPER" \
+--        -v secrets_key='<copy custom_config.magma_net.secretsKey>' \
+--        -v hmac_key='<copy custom_config.magma_net.hmacKey>' \
+--        -v pepper='<copy custom_config.magma_net.voucherPepper>' \
 --        -f seeds/magma_demo_data.sql
 --
 -- Every argument is optional. Without them the first business_accounts row
@@ -18,9 +18,9 @@
 -- ones the API is running with, otherwise seeded voucher codes cannot be
 -- redeemed and seeded device/subscriber secrets cannot be decrypted:
 --
---   secrets_key  MAGMA_SECRETS_KEY   (>= 32 chars, AES-256 key material)
---   hmac_key     MAGMA_HMAC_KEY
---   pepper       MAGMA_VOUCHER_PEPPER (defaults to hmac_key in the app)
+--   secrets_key  custom_config.magma_net.secretsKey (>= 32 chars, AES-256 key material)
+--   hmac_key     custom_config.magma_net.hmacKey
+--   pepper       custom_config.magma_net.voucherPepper
 --
 -- The script is idempotent: every UUID is derived from a fixed label via
 -- magma_demo_uuid(), so re-running it skips rows that already exist.
