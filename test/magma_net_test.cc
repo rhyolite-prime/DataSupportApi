@@ -286,3 +286,31 @@ DROGON_TEST(MagmaCheckoutIntentDtoBeneficiary)
     CHECK(dto2.beneficiaryMsisdn.empty());
     CHECK(dto2.source == "WEB");
 }
+
+DROGON_TEST(MagmaCheckoutIntentDtoProvider)
+{
+    // The USSD service passes the network the shortcode was dialed on; the
+    // billing service maps it to the Hubtel MoMo channel. Parsing stays
+    // lenient — unknown values are refused at the service boundary.
+    Json::Value json;
+    json["zoneId"] = "zone-1";
+    json["planId"] = "plan-1";
+    json["msisdn"] = "0244256444";
+    json["provider"] = "mtn";
+    json["beneficiaryMsisdn"] = "";
+
+    const auto dto = data_support::dto::magma_net::CheckoutIntentDto::fromJson(json);
+    CHECK(dto.provider == "mtn");
+
+    Json::Value emptyZone;
+    emptyZone["zoneId"] = "";
+    emptyZone["planId"] = "plan-1";
+    emptyZone["provider"] = "airtel";
+    const auto dto2 = data_support::dto::magma_net::CheckoutIntentDto::fromJson(emptyZone);
+    CHECK(dto2.zoneId.empty());
+    CHECK(dto2.provider == "airtel");
+
+    Json::Value missing;
+    const auto dto3 = data_support::dto::magma_net::CheckoutIntentDto::fromJson(missing);
+    CHECK(dto3.provider.empty());
+}
