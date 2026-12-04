@@ -47,9 +47,9 @@ namespace data_support::services {
             method.find("vodafone") != std::string::npos) {
             return "vodafone-gh"; // Telecel Ghana's Hubtel channel id
         }
-        if (method.find("airteltigo") != std::string::npos ||
+        if (method.find("airtel") != std::string::npos ||
             method.find("tigo") != std::string::npos) {
-            return "tigo-gh";
+            return "tigo-gh"; // AirtelTigo Ghana's Hubtel channel id
         }
         return "mtn-gh";
     }

@@ -1068,7 +1068,11 @@ those credentials and never from the request (query `?business=` and body `busin
 `checkout/auth` additionally needs the subscriber Bearer JWT; `GET /portal/account` accepts the
 HS256 PIN-login JWT or the legacy HMAC token (either must belong to the calling business). Rate
 limits still apply. Web checkout initiates a Hubtel hosted checkout (`checkoutUrl` in the response);
-the USSD endpoint pushes the MoMo prompt and returns the message for the menu to read out. Every
+the USSD endpoint pushes the MoMo prompt and returns the message for the menu to read out.
+The USSD payload is `{zoneId, planId, msisdn, provider, beneficiaryMsisdn}`: `zoneId` may be empty
+(the buyer dialed a shared shortcode — the tenant's oldest LIVE zone is billed) and `provider` is the
+network the code was dialed on (`mtn` / `vodafone` / `telecel` / `airtel`), mapped to Hubtel's MoMo
+channel (`mtn-gh` / `vodafone-gh` / `vodafone-gh` / `tigo-gh`); anything else is rejected. Every
 checkout channel accepts optional `beneficiaryMsisdn`/`beneficiaryName` to buy a plan for someone
 else: the plan is credited to the beneficiary's account (opened if missing), the buyer pays, and
 freshly credited accounts with no credential receive a default 6-digit PIN by SMS with access

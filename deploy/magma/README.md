@@ -45,8 +45,13 @@ which the frontend redirects the buyer to (MoMo and card are both handled by
 the hosted page). `POST /portal/checkout/ussd` is the machine-facing flavour
 for the USSD platform: same credentials, pushes the MoMo prompt to the payer's
 phone via Hubtel direct receive money and returns the prompt `message`
-(e.g. "Authorize Payment by entering PIN on your mobile device…") for the
-menu to read out. Sandbox mode (`MAGMA_SANDBOX_PAYMENTS=true`) skips Hubtel
+(e.g. "Authorize Payment by entering PIN on your mobile device…") at the top
+level of the envelope for the menu to read out. The USSD payload is
+`{zoneId, planId, msisdn, provider, beneficiaryMsisdn}` — `zoneId` may be
+empty (the buyer dialed a shared shortcode; the tenant's oldest LIVE zone is
+billed), and `provider` is the network the code was dialed on (`mtn` /
+`vodafone` / `telecel` / `airtel`), mapped to Hubtel's MoMo channel; anything
+else is rejected. Sandbox mode (`MAGMA_SANDBOX_PAYMENTS=true`) skips Hubtel
 entirely and provisions immediately for both.
 
 All checkout channels accept `beneficiaryMsisdn`/`beneficiaryName`: the plan is
