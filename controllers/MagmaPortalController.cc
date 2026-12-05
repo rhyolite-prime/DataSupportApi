@@ -22,6 +22,7 @@
 #include "MagmaPortalController.h"
 
 #include "MagmaControllerSupport.h"
+#include "constants/ErrorCode.h"
 #include "dto/magma_net/AgentDto.h"
 #include "dto/magma_net/CheckoutDto.h"
 #include "plugins/DataSupportServicePlugin.h"
@@ -66,15 +67,21 @@ Task<HttpResponsePtr> MagmaPortalController::plans(HttpRequestPtr req) {
     if (!auth.ok) {
         co_return auth.error;
     }
-    auto bootstrap = co_await magmaService().getPortalBootstrap(zoneCodeOf(req), auth.businessId);
-    if (!bootstrap.success) {
-        co_return toResponse(bootstrap, k404NotFound);
+    // The portal's buying screen lists only enabled, published plans, in the
+    // slim shape it renders: {id, name, planCode, planType, price}. The tenant
+    // comes from the credentials (never from the query), `zone` optionally
+    // narrows the list to one zone's scope, and `planType` filters by type.
+    auto result = co_await magmaService().plans().listActivePortalPlans(
+        auth.businessId,
+        zoneCodeOf(req),
+        queryValue(req, "planType"));
+    if (!result.success) {
+        const int code = result.error.isMember("code") ? result.error["code"].asInt() : 0;
+        co_return toResponse(result, code == data_support::constants::ERR_RESOURCE_NOT_FOUND
+                                         ? k404NotFound
+                                         : k400BadRequest);
     }
-    data_support::dto::BaseApiResponse response;
-    response.success = true;
-    response.message = "Plans";
-    response.result = bootstrap.result["plans"];
-    co_return toResponse(response);
+    co_return toResponse(result);
 }
 
 Task<HttpResponsePtr> MagmaPortalController::zoneStatus(HttpRequestPtr req) {

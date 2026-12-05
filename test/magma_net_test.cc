@@ -12,11 +12,13 @@
 #include "dto/magma_net/CheckoutDto.h"
 #include "services/magma_net/MagmaAccountRules.h"
 #include "services/magma_net/MagmaFeeRules.h"
+#include "services/magma_net/MagmaPortalPlanRules.h"
 #include "utils/HmacUtils.h"
 #include "utils/JsonUtils.h"
 #include "utils/PathUtils.h"
 #include "utils/QueryUtils.h"
 
+using data_support::services::magma::PortalPlanRules;
 using data_support::utils::HmacUtils;
 using data_support::utils::QueryUtils;
 
@@ -341,4 +343,59 @@ DROGON_TEST(MagmaCheckoutIntentDtoProvider)
     Json::Value missing;
     const auto dto3 = data_support::dto::magma_net::CheckoutIntentDto::fromJson(missing);
     CHECK(dto3.provider.empty());
+}
+
+DROGON_TEST(MagmaPortalPlanFilter)
+{
+    // The portal's active-plan list takes the same flexible vocabulary as the
+    // admin catalogue: any case, spaces, several types, empty for "all".
+    std::vector<std::string> types;
+    std::string error;
+
+    CHECK(PortalPlanRules::parsePlanTypeFilter("", types, error));
+    CHECK(types.empty());
+    CHECK(PortalPlanRules::planTypeFilterSql(types).empty());
+
+    CHECK(PortalPlanRules::parsePlanTypeFilter("VOLUME", types, error));
+    CHECK(types == std::vector<std::string>{"VOLUME"});
+    CHECK(PortalPlanRules::planTypeFilterSql(types) == "VOLUME");
+
+    CHECK(PortalPlanRules::parsePlanTypeFilter("unlimited", types, error));
+    CHECK(types == std::vector<std::string>{"UNLIMITED"});
+
+    CHECK(PortalPlanRules::parsePlanTypeFilter("time", types, error));
+    CHECK(types == std::vector<std::string>{"TIME"});
+
+    CHECK(PortalPlanRules::parsePlanTypeFilter("volume, UNLIMITED", types, error));
+    CHECK(PortalPlanRules::planTypeFilterSql(types) == "VOLUME,UNLIMITED");
+
+    // A value outside the schema is refused so the endpoint can answer 400.
+    CHECK(!PortalPlanRules::parsePlanTypeFilter("HYBRID", types, error));
+    CHECK(error == "planType must be TIME, VOLUME or UNLIMITED (comma separated for more than one)");
+    CHECK(types.empty());
+}
+
+DROGON_TEST(MagmaPortalPlanRow)
+{
+    // A plan is on the portal only when it is both enabled and published.
+    CHECK(PortalPlanRules::isListed(true, true));
+    CHECK(!PortalPlanRules::isListed(false, true));   // deactivated
+    CHECK(!PortalPlanRules::isListed(true, false));   // staff-only / internal
+
+    // Exactly the five fields the portal renders, with price as a JSON number.
+    const auto plan = PortalPlanRules::plan("p-1", "24 Hour Pass", "DAY-1", "TIME", "8.00");
+    const Json::Value json = plan.toJson();
+    CHECK(json.size() == 5u);
+    CHECK(json["id"].asString() == "p-1");
+    CHECK(json["name"].asString() == "24 Hour Pass");
+    CHECK(json["planCode"].asString() == "DAY-1");
+    CHECK(json["planType"].asString() == "TIME");
+    CHECK(json["price"].isNumeric());
+    CHECK(json["price"].asDouble() == 8.0);
+
+    // NUMERIC text that cannot be read as a number must not throw.
+    CHECK(PortalPlanRules::priceOf("120.00") == 120.0);
+    CHECK(PortalPlanRules::priceOf("") == 0.0);
+    CHECK(PortalPlanRules::priceOf("not-a-price") == 0.0);
+    CHECK(PortalPlanRules::priceOf("8.00x") == 0.0);
 }
