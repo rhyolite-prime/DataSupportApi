@@ -1082,7 +1082,7 @@ instructions after payment. `magma_checkout_intents.source` records `WEB` or `US
 | Method | Path |
 |---|---|
 | GET | `/magma/portal/bootstrap?zone=ACC-MADINA-01&mac=...&ip=...` |
-| GET | `/magma/portal/plans?zone=...` |
+| GET | `/magma/portal/plans?zone=...&planType=VOLUME` (active + public plans as `{id, name, planCode, planType, price}`; filter optional, `TIME`/`VOLUME`/`UNLIMITED` or comma separated) |
 | POST | `/magma/portal/checkout/guest` |
 | POST | `/magma/portal/checkout/ussd` (machine caller — the USSD platform; same credentials, MoMo prompt via Hubtel direct receive) |
 | POST | `/magma/portal/checkout/auth` (subscriber Bearer JWT) |
@@ -1107,6 +1107,14 @@ be idempotent, and return 200 fast (queue the work via outbox).
 
 Zones, devices, plans, subscribers, sessions, transactions, vouchers, agents, tickets, alerts,
 reports. Every write is audit-logged with actor + before/after.
+
+The portal's own plan list (`GET /magma/portal/plans`) is the same filter with a stricter
+audience: only plans that are **both** `is_active` and `is_public` are returned, and each row
+carries just the five fields the buying screen needs — `id`, `name`, `planCode`, `planType`,
+`price` (a JSON number). `planType` takes the same vocabulary and syntax as the admin filter
+below; the tenant still comes from the credential pair, and an optional `zone` narrows the
+list to plans that scope to that zone. An unknown zone answers `404`, an unknown plan type
+`400`.
 
 The catalogue is filterable: `GET /magma/admin/plans?planType=VOLUME` returns only the
 data-capped bundles, `planType=UNLIMITED` only the time-based passes, and

@@ -451,7 +451,7 @@ is resolved from those credentials and `?business=` / body `business` fields are
 | Method | Path | Purpose |
 | --- | --- | --- |
 | GET | `/api/v1/magma/portal/bootstrap?zone=CODE` | branding, zone status, zone id, plans |
-| GET | `/api/v1/magma/portal/plans?zone=CODE` | plan catalogue (with ids) |
+| GET | `/api/v1/magma/portal/plans?zone=CODE&planType=VOLUME` | **active** plans as `{id, name, planCode, planType, price}`; `planType` optional, one of `TIME`/`VOLUME`/`UNLIMITED` or comma separated |
 | POST | `/api/v1/magma/portal/checkout/guest` | start MoMo/card checkout; registers the subscriber from `msisdn` |
 | POST | `/api/v1/magma/portal/checkout/auth` | same, for a signed-in subscriber (Bearer JWT; subscriber resolved server-side) |
 | GET | `/api/v1/magma/portal/checkout/{id}` | poll payment/provisioning |
