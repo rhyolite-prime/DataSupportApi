@@ -77,7 +77,7 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/api/v1/magma/portal/plans?zone={{zoneCode}}",
+              "raw": "{{baseUrl}}/api/v1/magma/portal/plans?zone={{zoneCode}}&planType={{planType}}",
               "host": [
                 "{{baseUrl}}"
               ],
@@ -92,12 +92,18 @@
                 {
                   "key": "zone",
                   "value": "{{zoneCode}}",
-                  "description": "",
+                  "description": "Zone code, e.g. KANESHIE (optional: omit to list the whole tenant catalogue)",
+                  "disabled": false
+                },
+                {
+                  "key": "planType",
+                  "value": "{{planType}}",
+                  "description": "TIME, VOLUME or UNLIMITED; comma separated for several (optional: empty lists every type)",
                   "disabled": false
                 }
               ]
             },
-            "description": "Public plan catalogue for the resolved zone. Prices are tax inclusive in GHS."
+            "description": "Active plans for the resolved zone (or the whole tenant when `zone` is omitted): only plans that are enabled and published, as {id, name, planCode, planType, price}. `planType` filters by type (case-insensitive; `VOLUME,UNLIMITED` returns both); a value outside TIME/VOLUME/UNLIMITED answers 400, an unknown zone 404. Prices are tax inclusive in GHS."
           }
         },
         {

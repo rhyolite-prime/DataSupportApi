@@ -4,7 +4,9 @@
 
 #include "MagmaPlanService.h"
 
+#include "MagmaPortalPlanRules.h"
 #include "MagmaSupport.h"
+#include "constants/ErrorCode.h"
 #include "utils/DbUtils.h"
 #include "utils/QueryUtils.h"
 
@@ -259,6 +261,63 @@ namespace data_support::services {
             co_return okResponse("Plans for zone", plans);
         } catch (const std::exception &e) {
             LOG_ERROR << "[MagmaNet] getPublicPlansForZone error: " << e.what();
+            co_return errorResponse("Unable to list plans");
+        }
+    }
+
+    Task<dto::BaseApiResponse> MagmaPlanService::listActivePortalPlans(
+        const std::string &businessId, const std::string &zoneCode,
+        const std::string &planTypes) {
+        // Validate the filter before touching the database: an unknown type is
+        // a client mistake and must not come back as a quietly unfiltered list.
+        std::vector<std::string> types;
+        std::string filterError;
+        if (!magma::PortalPlanRules::parsePlanTypeFilter(planTypes, types, filterError)) {
+            co_return errorResponse(filterError, constants::ERR_VALIDATION);
+        }
+        const std::string typeFilter = magma::PortalPlanRules::planTypeFilterSql(types);  // "" == all
+
+        try {
+            auto db = app().getDbClient();
+            std::string resolvedZoneId;
+            if (!zoneCode.empty()) {
+                // The zone code is unique per business, so a tenant that does
+                // not own the code gets the same answer as an unknown code.
+                auto zone = co_await db->execSqlCoro(
+                    "SELECT id FROM magma_zones WHERE business_id=$1 AND zone_code=$2 LIMIT 1",
+                    businessId, zoneCode);
+                if (zone.empty()) {
+                    co_return errorResponse("Unknown zone", constants::ERR_RESOURCE_NOT_FOUND);
+                }
+                resolvedZoneId = zone[0]["id"].as<std::string>();
+            }
+
+            // Active means enabled and published. An empty zoneCode lists the
+            // tenant's whole catalogue; a zone restricts the list to plans
+            // that scope to it, exactly like the checkout path does.
+            auto rows = co_await db->execSqlCoro(
+                "SELECT p.id, p.name, p.plan_code, p.plan_type, p.price "
+                "FROM magma_data_plans p "
+                "WHERE p.business_id=$1 AND p.is_active AND p.is_public "
+                "AND ($2='' OR NOT EXISTS (SELECT 1 FROM magma_plan_zones pz WHERE pz.plan_id=p.id) "
+                "     OR EXISTS (SELECT 1 FROM magma_plan_zones pz WHERE pz.plan_id=p.id AND pz.zone_id::text=$2)) "
+                "AND ($3='' OR p.plan_type = ANY(string_to_array($3, ',')::text[])) "
+                "ORDER BY p.sort_order, p.price, p.name",
+                businessId, resolvedZoneId, typeFilter);
+
+            Json::Value plans(Json::arrayValue);
+            for (const auto &row : rows) {
+                plans.append(magma::PortalPlanRules::plan(
+                                 row["id"].as<std::string>(),
+                                 row["name"].as<std::string>(),
+                                 row["plan_code"].as<std::string>(),
+                                 row["plan_type"].as<std::string>(),
+                                 row["price"].as<std::string>())
+                                 .toJson());
+            }
+            co_return okResponse("Active plans", plans);
+        } catch (const std::exception &e) {
+            LOG_ERROR << "[MagmaNet] listActivePortalPlans error: " << e.what();
             co_return errorResponse("Unable to list plans");
         }
     }
