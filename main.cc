@@ -10,8 +10,8 @@ int main() {
     //Set HTTP listener address and port
 
     //Load config file
-    drogon::app().loadConfigFile("config.json");
-    //drogon::app().loadConfigFile("../config.json");
+    //drogon::app().loadConfigFile("config.json");
+    drogon::app().loadConfigFile("../config.json");
 
     // Drogon turns "{1}" into ([^/]*) when it compiles a route, so a trailing
     // slash ("/api/v1/magma/admin/subscriptions/") matches the item route with an
