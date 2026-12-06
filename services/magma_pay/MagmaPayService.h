@@ -4,7 +4,9 @@
 // Wraps Hubtel (MoMo collection + payout) and Paystack (card) behind one
 // interface so the billing service never talks to a provider directly.
 // Credentials are read from business_accounts.configuration_data, matching
-// the existing HubtelPaymentApi / PaystackApi blocks.
+// the existing HubtelPaymentApi / PaystackApi blocks. Hubtel transaction
+// verification delegates to HubtelApi::transactionStatusCheck so all
+// Hubtel status checks share one code path.
 //
 
 #ifndef DATASUPPORTAPI_MAGMAPAYSERVICE_H

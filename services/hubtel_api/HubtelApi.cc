@@ -296,11 +296,19 @@ drogon::Task<dto::TransactionResponse> HubtelApi::transactionStatusCheck(const s
             std::istringstream respIss(responseStr);
             if (Json::parseFromStream(readerBuilder, respIss, &jsonResponse, &errs)) {
                 auto result = dto::TransactionStatusResponse::fromJson(jsonResponse);
-                
+
                 LOG_INFO << "DirectReceiveMoneyStatusCheck response => " << responseStr << ", reference: " << paymentReference;
 
                 response.code = (result.responseCode == constants::TransactionStatusCode::HUBTEL_TRANSACTION_SUCCESS_CODE) ? 0 : 1;
                 response.message = (result.responseCode == constants::TransactionStatusCode::HUBTEL_TRANSACTION_SUCCESS_CODE) ? "Transaction processed successfully." : "Transaction failed.";
+                // Surface the transaction outcome so callers can map
+                // paid/pending/amount without re-parsing the payload.
+                response.transactionStatus = result.data.transactionStatus.empty()
+                                               ? result.status
+                                               : result.data.transactionStatus;
+                response.transactionId = result.data.transactionId;
+                response.amount = result.data.amount;
+                response.raw = jsonResponse;
                 co_return response;
             }
         }
