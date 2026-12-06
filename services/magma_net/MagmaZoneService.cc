@@ -138,7 +138,7 @@ namespace data_support::services {
                 "AND ($2 = '' OR status = $2)", businessId, status);
 
             Json::Value result;
-            result["zones"] = rowsToJson(rows);
+            result["data"] = rowsToJson(rows);
             result["pageNo"] = pageNo;
             result["pageSize"] = pageSize;
             result["total"] = total.empty() ? 0 : total[0]["count"].as<int64_t>();
