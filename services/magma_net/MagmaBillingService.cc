@@ -13,6 +13,7 @@
 #include "dto/DirectReceiveMoneyDto.h"
 #include "MagmaAccountRules.h"
 #include "MagmaFeeRules.h"
+#include "MagmaPartnerCallbackRules.h"
 #include "MagmaRadiusService.h"
 #include "MagmaSettings.h"
 #include "plugins/DataSupportServicePlugin.h"
@@ -23,6 +24,7 @@
 #include "services/magma_pay/MagmaPayService.h"
 #include "utils/DbUtils.h"
 #include "utils/HmacUtils.h"
+#include "utils/JsonUtils.h"
 #include "utils/PathUtils.h"
 #include "utils/PhoneNumberFormatter.h"
 #include "utils/RouterOsClient.h"
@@ -317,6 +319,20 @@ namespace data_support::services {
             co_return errorResponse("Phone number is required");
         }
 
+        // An integrating partner may ask to be told the result. The URL is
+        // optional (absent -> no partner callback is ever fired) but, when
+        // present, it must be a public http(s) endpoint: it is used for an
+        // outbound request from inside our network, so a bad value is refused
+        // at the boundary rather than retried forever by the outbox.
+        std::string partnerCallbackUrl;
+        if (!trimCopy(dto.callbackUrl).empty()) {
+            std::string validationError;
+            if (!magma::PartnerCallbackRules::validate(dto.callbackUrl, partnerCallbackUrl,
+                                                       validationError)) {
+                co_return errorResponse(validationError);
+            }
+        }
+
         // Device-keyed throttle only when a device exists (USSD has none); the
         // phone number below applies to every channel.
         const bool allowed = dto.mac.empty()
@@ -475,11 +491,13 @@ namespace data_support::services {
 
             co_await db->execSqlCoro(
                 "INSERT INTO magma_checkout_intents (id, business_id, zone_id, plan_id, mac_address, "
-                "ip_address, msisdn, subscriber_id, transaction_id, status, source, expires_at) "
+                "ip_address, msisdn, subscriber_id, transaction_id, status, source, expires_at, "
+                "callback_url, partner_callback_status) "
                 "VALUES ($1,$2,$3,$4,NULLIF($5,'')::macaddr, NULLIF($6,'')::inet, NULLIF($7,''), $8,$9,'NEW', $10, "
-                "now() + ($11 * interval '1 second'))",
+                "now() + ($11 * interval '1 second'), NULLIF($12,''), NULLIF($13,''))",
                 intentId, businessId, zoneId, planId, dto.mac, dto.ip, subscriberMsisdn, subscriberId,
-                transactionId, source, sqlInt(MagmaSettings::instance().checkoutTtlSeconds));
+                transactionId, source, sqlInt(MagmaSettings::instance().checkoutTtlSeconds),
+                partnerCallbackUrl, partnerCallbackUrl.empty() ? "" : "PENDING");
 
             co_await db->execSqlCoro(
                 "INSERT INTO magma_transactions (id, business_id, subscriber_id, purpose, amount, "
@@ -786,11 +804,175 @@ namespace data_support::services {
             smsPayload["msisdn"] = intent["msisdn"].isNull() ? "" : intent["msisdn"].as<std::string>();
             co_await magma::enqueueOutbox("SMS_SEND", subscriptionId, smsPayload);
 
+            // Integrating partner callback. Every MagmaNet record is now
+            // settled (intent PROVISIONED, transaction SUCCESS, subscription
+            // active), so this is the first point where the partner can be told
+            // the truth. The URL was validated at checkout time; an intent
+            // without one simply produces no callback.
+            const std::string partnerCallbackUrl =
+                intent["callback_url"].isNull() ? "" : intent["callback_url"].as<std::string>();
+            if (!partnerCallbackUrl.empty()) {
+                auto queued = co_await queuePartnerCallback(businessId, intentId,
+                                                            partnerCallbackUrl);
+                if (!queued.success) {
+                    // The payment itself is settled; a failure to queue the
+                    // partner callback is logged, not surfaced as a payment
+                    // failure, so the buyer is never told their payment failed.
+                    LOG_ERROR << "[MagmaNet] partner callback not queued for intent "
+                              << intentId << ": " << queued.message;
+                }
+            }
+
             co_return okResponse("Payment confirmed and plan activated", result);
         } catch (const std::exception &e) {
             LOG_ERROR << "[MagmaNet] completeCheckout error: " << e.what();
             co_return errorResponse("Unable to complete checkout");
         }
+    }
+
+    Task<dto::BaseApiResponse> MagmaBillingService::queuePartnerCallback(
+        const std::string &businessId, const std::string &intentId,
+        const std::string &callbackUrl) {
+        try {
+            auto db = app().getDbClient();
+            // One query gathers everything the partner payload needs, and it
+            // only matches settled checkouts: the callback must never describe a
+            // payment that has not actually completed.
+            auto rows = co_await db->execSqlCoro(
+                "SELECT i.id, i.msisdn, i.callback_url, i.status AS intent_status, "
+                "       t.amount, t.internal_reference, t.payer_msisdn, "
+                "       COALESCE(t.provider_reference, '') AS provider_reference, "
+                "       t.status AS tx_status, p.plan_code, z.zone_code, "
+                "       to_char(t.paid_at AT TIME ZONE 'UTC', "
+                "               'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS paid_at_iso "
+                "FROM magma_checkout_intents i "
+                "JOIN magma_transactions t ON t.id=i.transaction_id "
+                "JOIN magma_data_plans p ON p.id=i.plan_id "
+                "JOIN magma_zones z ON z.id=i.zone_id "
+                "WHERE i.id=$1 AND ($2='' OR i.business_id::text=$2)", intentId, businessId);
+            if (rows.empty()) {
+                co_return errorResponse("Checkout not found");
+            }
+            const auto &row = rows[0];
+            if (row["tx_status"].as<std::string>() != "SUCCESS" ||
+                row["intent_status"].as<std::string>() == "FAILED") {
+                co_return errorResponse("The payment has not settled yet");
+            }
+
+            // A resend may point at a newly supplied URL; an automatic call uses
+            // the URL already stamped on the intent. Either way it is validated
+            // before an outbound request is ever made to it.
+            std::string target = trimCopy(callbackUrl);
+            if (target.empty()) {
+                target = row["callback_url"].isNull()
+                             ? ""
+                             : trimCopy(row["callback_url"].as<std::string>());
+            } else {
+                std::string normalised, validationError;
+                if (!magma::PartnerCallbackRules::validate(target, normalised,
+                                                           validationError)) {
+                    co_return errorResponse(validationError);
+                }
+                target = normalised;
+            }
+            if (target.empty()) {
+                co_return errorResponse("No callbackUrl is configured for this checkout");
+            }
+
+            const std::string payerMsisdn =
+                row["payer_msisdn"].isNull() ? "" : row["payer_msisdn"].as<std::string>();
+            const std::string creditedMsisdn =
+                row["msisdn"].isNull() ? "" : row["msisdn"].as<std::string>();
+
+            dto::magma_net::PartnerPaymentCallback partnerCallback;
+            partnerCallback.amount = std::stod(row["amount"].as<std::string>());
+            partnerCallback.dataPlan =
+                row["plan_code"].isNull() ? "" : row["plan_code"].as<std::string>();
+            partnerCallback.zoneCode =
+                row["zone_code"].isNull() ? "" : row["zone_code"].as<std::string>();
+            partnerCallback.transactionReference =
+                row["internal_reference"].isNull()
+                    ? ""
+                    : row["internal_reference"].as<std::string>();
+            partnerCallback.paymentReference = row["provider_reference"].as<std::string>();
+            partnerCallback.paidAt =
+                row["paid_at_iso"].isNull() ? "" : row["paid_at_iso"].as<std::string>();
+            partnerCallback.status = "SUCCESS";
+            // The payer (whose wallet was charged), in local 0244/050 form: the
+            // number the partner knows the customer by.
+            partnerCallback.customerPhoneNo =
+                PhoneNumberFormatter::formatPhoneNumberToLocal(payerMsisdn);
+            // "if any": only when the plan was bought for someone else. On a
+            // self-purchase the beneficiary is the payer, and repeating it would
+            // make partners think every sale was a gift.
+            if (!creditedMsisdn.empty() &&
+                normaliseMsisdn(creditedMsisdn) != normaliseMsisdn(payerMsisdn)) {
+                partnerCallback.beneficiaryPhoneNumber =
+                    PhoneNumberFormatter::formatPhoneNumberToLocal(creditedMsisdn);
+            }
+
+            co_await db->execSqlCoro(
+                "UPDATE magma_checkout_intents SET callback_url=$2, "
+                "partner_callback_status='PENDING', partner_callback_last_error=NULL, "
+                "updated_at=now() WHERE id=$1", intentId, target);
+
+            // Stored with 15-digit precision so the persisted payload is the
+            // readable money value (0.2), not 0.20000000000000001.
+            co_await magma::enqueueOutbox("PARTNER_PAYMENT_CALLBACK", intentId,
+                                          JsonUtils::compactNumberValue(partnerCallback.toJson()));
+
+            // Deliver now instead of waiting for the ten-minute outbox tick: a
+            // partner reconciling against their own records expects the callback
+            // while the customer is still at the USSD prompt. The drain is
+            // idempotent in the normal case (each event is marked DONE), and a
+            // delivery that races the scheduled job can at worst repeat a
+            // callback, which is why the payload carries TransactionReference
+            // for the partner to de-duplicate on.
+            if (auto plugin =
+                    drogon::app().getPlugin<data_support::plugins::DataSupportServicePlugin>()) {
+                co_await plugin->getMagmaNetService().flushOutbox();
+            }
+
+            Json::Value result;
+            result["intentId"] = intentId;
+            result["callbackUrl"] = target;
+            result["payload"] = partnerCallback.toJson();
+            co_return okResponse("Partner callback queued", result);
+        } catch (const std::exception &e) {
+            LOG_ERROR << "[MagmaNet] queuePartnerCallback error: " << e.what();
+            co_return errorResponse("Unable to queue the partner callback");
+        }
+    }
+
+    Task<> MagmaBillingService::markPartnerCallback(const std::string &intentId,
+                                                    bool delivered,
+                                                    const std::string &error) {
+        // Bookkeeping only: the outbox already retries the delivery, so a
+        // failure to record the outcome must never surface as a job failure.
+        try {
+            auto db = app().getDbClient();
+            if (delivered) {
+                co_await db->execSqlCoro(
+                    "UPDATE magma_checkout_intents SET partner_callback_status='DONE', "
+                    "partner_callback_at=now(), partner_callback_attempts=partner_callback_attempts+1, "
+                    "partner_callback_last_error=NULL, updated_at=now() WHERE id=$1",
+                    intentId);
+            } else {
+                // 'DEAD' only comes from the outbox worker reporting exhausted
+                // retries; the CHECK constraint accepts it for exactly that.
+                const std::string status =
+                    error == "outbox retries exhausted" ? "DEAD" : "PENDING";
+                co_await db->execSqlCoro(
+                    "UPDATE magma_checkout_intents SET partner_callback_status=$3, "
+                    "partner_callback_attempts=partner_callback_attempts+1, "
+                    "partner_callback_last_error=$2, updated_at=now() WHERE id=$1",
+                    intentId, error.substr(0, 500), status);
+            }
+        } catch (const std::exception &e) {
+            LOG_WARN << "[MagmaNet] partner callback bookkeeping failed for intent "
+                     << intentId << ": " << e.what();
+        }
+        co_return;
     }
 
     Task<dto::BaseApiResponse> MagmaBillingService::loginClient(const std::string &intentId,

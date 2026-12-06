@@ -8,21 +8,25 @@
 
 #include <algorithm>
 
+#include "MagmaBillingService.h"
 #include "MagmaRadiusService.h"
 #include "MagmaSettings.h"
 #include "services/magma_sms/MagmaSmsService.h"
 #include "MagmaSupport.h"
 #include "utils/DbUtils.h"
 #include "utils/HmacUtils.h"
+#include "utils/JsonUtils.h"
 #include "utils/PhoneNumberFormatter.h"
+#include "utils/UrlUtils.h"
 
 using namespace drogon;
 using namespace data_support::utils;
 
 namespace data_support::services {
 
-    MagmaOpsService::MagmaOpsService(MagmaRadiusService &radius, MagmaSmsService &sms)
-        : radius_(radius), sms_(sms) {}
+    MagmaOpsService::MagmaOpsService(MagmaRadiusService &radius, MagmaSmsService &sms,
+                                     MagmaBillingService &billing)
+        : radius_(radius), sms_(sms), billing_(billing) {}
 
     Task<dto::BaseApiResponse> MagmaOpsService::listTickets(const std::string &businessId,
                                                             const std::string &status,
@@ -309,6 +313,74 @@ namespace data_support::services {
         }
     }
 
+    Task<bool> MagmaOpsService::deliverPartnerCallback(const std::string &intentId,
+                                                       const Json::Value &payload) {
+        // Pull the target from the intent rather than the payload so a partner
+        // can never redirect a settled payment's callback, and so an intent that
+        // was never given a callbackUrl simply has nothing to deliver.
+        std::string callbackUrl;
+        try {
+            auto db = app().getDbClient();
+            auto rows = co_await db->execSqlCoro(
+                "SELECT callback_url FROM magma_checkout_intents WHERE id=$1", intentId);
+            if (rows.empty()) {
+                // The intent is gone: nothing to deliver, and retrying forever
+                // would just fill the outbox. Acknowledge it.
+                LOG_WARN << "[MagmaNet] partner callback for unknown intent " << intentId;
+                co_return true;
+            }
+            callbackUrl = rows[0]["callback_url"].isNull()
+                              ? ""
+                              : trimCopy(rows[0]["callback_url"].as<std::string>());
+        } catch (const std::exception &e) {
+            LOG_ERROR << "[MagmaNet] partner callback intent lookup failed: " << e.what();
+            co_return false;
+        }
+        if (callbackUrl.empty()) {
+            co_return true; // no callback was requested for this checkout
+        }
+
+        const auto parsed = UrlUtils::parseUrl(callbackUrl);
+        try {
+            auto client = HttpClient::newHttpClient(parsed.host);
+            auto req = HttpRequest::newHttpRequest();
+            req->setMethod(Post);
+            req->setPath(parsed.path);
+            req->setContentTypeCode(CT_APPLICATION_JSON);
+            // Identify ourselves so a partner can tell the callback apart from
+            // other traffic, and let them correlate retries.
+            req->addHeader("X-Magma-Event", "payment.callback");
+            req->addHeader("X-Magma-Transaction-Reference",
+                           jsonString(payload, "TransactionReference"));
+            // writeCompact keeps money values readable on the wire (0.2, not
+            // 0.20000000000000001); dbUtils' toJsonString uses 17 digits.
+            req->setBody(JsonUtils::writeCompact(payload));
+
+            auto response = co_await client->sendRequestCoro(req, 15.0);
+            if (response == nullptr) {
+                LOG_WARN << "[MagmaNet] partner callback got no response from " << parsed.host;
+                co_await billing_.markPartnerCallback(intentId, false, "no response");
+                co_return false;
+            }
+            const int statusCode = static_cast<int>(response->statusCode());
+            if (statusCode >= 200 && statusCode < 300) {
+                LOG_INFO << "[MagmaNet] partner callback delivered to " << parsed.host << " ("
+                         << statusCode << ") for intent " << intentId;
+                co_await billing_.markPartnerCallback(intentId, true, "");
+                co_return true;
+            }
+            LOG_WARN << "[MagmaNet] partner callback rejected by " << parsed.host << " ("
+                     << statusCode << "): " << response->getBody();
+            co_await billing_.markPartnerCallback(
+                intentId, false, "HTTP " + std::to_string(statusCode));
+            co_return false;
+        } catch (const std::exception &e) {
+            LOG_ERROR << "[MagmaNet] partner callback failed: " << e.what();
+            co_await billing_.markPartnerCallback(intentId, false, e.what());
+            co_return false;
+        }
+    }
+
     Task<bool> MagmaOpsService::processOutboxEvent(const std::string &eventType,
                                                     const std::string &aggregateId,
                                                     const Json::Value &payload) {
@@ -368,6 +440,11 @@ namespace data_support::services {
                     "Your MagmaNet plan " + rows[0]["plan_name"].as<std::string>() +
                         " has ended. Dial *714# or visit the portal to top up.");
             }
+            if (eventType == "PARTNER_PAYMENT_CALLBACK") {
+                // The payload was built when the payment settled; the URL comes
+                // from the intent so a retry always targets the same partner.
+                co_return co_await deliverPartnerCallback(aggregateId, payload);
+            }
             if (eventType == "SMS_RAW") {
                 const std::string to = jsonString(payload, "msisdn");
                 const std::string message = jsonString(payload, "message");
@@ -392,14 +469,16 @@ namespace data_support::services {
         }
     }
 
-    Task<dto::BaseApiResponse> MagmaOpsService::drainOutbox(int limit) {
+    Task<dto::BaseApiResponse> MagmaOpsService::drainOutbox(int limit,
+                                                            const std::string &onlyEventType) {
         try {
             auto db = app().getDbClient();
             if (limit < 1 || limit > 500) limit = 50;
             auto rows = co_await db->execSqlCoro(
                 "SELECT id, event_type, aggregate_id, payload, attempts FROM magma_outbox "
-                "WHERE status='PENDING' AND next_attempt_at <= now() ORDER BY id LIMIT $1",
-                sqlInt(limit));
+                "WHERE status='PENDING' AND next_attempt_at <= now() "
+                "AND ($2='' OR event_type=$2) ORDER BY id LIMIT $1",
+                sqlInt(limit), onlyEventType);
 
             int processed = 0;
             int failed = 0;
@@ -426,6 +505,14 @@ namespace data_support::services {
                         "status=CASE WHEN attempts + 1 >= 8 THEN 'DEAD' ELSE 'PENDING' END "
                         "WHERE id=$1",
                         id, "Handler returned failure", sqlInt(delayMinutes));
+                    if (nextAttempt >= 8 && eventType == "PARTNER_PAYMENT_CALLBACK") {
+                        // Outbox retries are exhausted. Record the dead end on
+                        // the intent so operators see a payment the ISP was
+                        // never told about, rather than having to read the
+                        // outbox to find out.
+                        co_await billing_.markPartnerCallback(
+                            aggregateId, false, "outbox retries exhausted");
+                    }
                     ++failed;
                 }
             }

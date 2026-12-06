@@ -13,11 +13,13 @@
 #include "dto/DirectReceiveMoneyDto.h"
 #include "dto/magma_net/CheckoutDto.h"
 #include "services/magma_net/MagmaAccountRules.h"
+#include "services/magma_net/MagmaPartnerCallbackRules.h"
 #include "services/magma_net/MagmaFeeRules.h"
 #include "services/magma_net/MagmaPortalPlanRules.h"
 #include "utils/HmacUtils.h"
 #include "utils/JsonUtils.h"
 #include "utils/PathUtils.h"
+#include "utils/PhoneNumberFormatter.h"
 #include "utils/QueryUtils.h"
 
 using data_support::services::magma::PortalPlanRules;
@@ -482,4 +484,106 @@ DROGON_TEST(MagmaHubtelWebCheckoutDtoCamelCase)
     CHECK(checkout.data.checkoutId == "ck-1");
     CHECK(checkout.data.checkoutDirectUrl == "https://pay.hubtel.example/direct/1");
     CHECK(checkout.data.clientReference == "MG-9");
+}
+
+DROGON_TEST(MagmaPartnerCallbackUrlPolicy)
+{
+    // The partner callbackUrl is supplied by a third party and used to make an
+    // outbound request from inside our network, so it is validated up front.
+    std::string url;
+    std::string error;
+    using data_support::services::magma::PartnerCallbackRules;
+
+    CHECK(PartnerCallbackRules::validate("https://api.getflashx.com/ussd/payment-callback", url, error));
+    CHECK(url == "https://api.getflashx.com/ussd/payment-callback");
+    CHECK(PartnerCallbackRules::validate("  https://isp.example/pay-callback ", url, error));
+    CHECK(url == "https://isp.example/pay-callback");  // trimmed
+    CHECK(PartnerCallbackRules::validate("https://isp.example:8443/cb", url, error));
+
+    CHECK(!PartnerCallbackRules::validate("", url, error));            // blank is the caller's job
+    CHECK(!PartnerCallbackRules::validate("isp.example/cb", url, error));  // no scheme
+    CHECK(!PartnerCallbackRules::validate("ftp://isp.example/cb", url, error));
+    CHECK(!PartnerCallbackRules::validate("https://", url, error));    // no host
+    CHECK(!PartnerCallbackRules::validate("https://user:pw@isp.example/cb", url, error));
+    CHECK(!PartnerCallbackRules::validate("https://isp.example/a b", url, error));
+    CHECK(!PartnerCallbackRules::validate("https://isp.example:port/cb", url, error));
+
+    // Loopback / private / link-local targets would turn this into an SSRF.
+    CHECK(!PartnerCallbackRules::validate("http://localhost/cb", url, error));
+    CHECK(!PartnerCallbackRules::validate("http://127.0.0.1/cb", url, error));
+    CHECK(!PartnerCallbackRules::validate("http://10.0.0.7/cb", url, error));
+    CHECK(!PartnerCallbackRules::validate("http://192.168.1.1/cb", url, error));
+    CHECK(!PartnerCallbackRules::validate("http://172.16.0.1/cb", url, error));
+    CHECK(!PartnerCallbackRules::validate("http://169.254.169.254/latest/meta-data", url, error));
+    CHECK(!PartnerCallbackRules::validate("http://[::1]/cb", url, error));
+    CHECK(PartnerCallbackRules::validate("http://172.32.0.1/cb", url, error));  // outside 172.16/12
+}
+
+DROGON_TEST(MagmaPartnerCallbackPayload)
+{
+    // The documented partner payload: Amount as a money number, the plan code,
+    // the payer's number in local form, and the beneficiary only when the plan
+    // was bought for someone else.
+    data_support::dto::magma_net::PartnerPaymentCallback callback;
+    callback.amount = 0.2;
+    callback.dataPlan = "DAY-1";
+    callback.customerPhoneNo = "0244256444";
+    callback.transactionReference = "MG-abc123";
+    callback.zoneCode = "ACC-01";
+    callback.status = "SUCCESS";
+
+    const std::string wire =
+        data_support::utils::JsonUtils::writeCompact(callback.toJson());
+    const Json::Value json = callback.toJson();
+    CHECK(json["Amount"].isNumeric());
+    CHECK(json["Amount"].asDouble() == 0.2);
+    CHECK(json["DataPlan"].asString() == "DAY-1");
+    CHECK(json["CustomerPhoneNo"].asString() == "0244256444");
+    // jsoncpp's default 17-digit writer would emit 0.20000000000000001 here.
+    CHECK(wire.find("0.20000000000000001") == std::string::npos);
+    CHECK(wire.find("\"Amount\":0.2") != std::string::npos);
+    // Absent unless the buyer gifted the plan.
+    CHECK(!json.isMember("BeneficiaryPhoneNumber"));
+
+    callback.beneficiaryPhoneNumber = "0503789505";
+    CHECK(callback.toJson()["BeneficiaryPhoneNumber"].asString() == "0503789505");
+}
+
+DROGON_TEST(MagmaPartnerCallbackMoneyFormat)
+{
+    using data_support::utils::JsonUtils;
+    CHECK(JsonUtils::moneyText(0.2) == "0.2");
+    CHECK(JsonUtils::moneyText(0.1) == "0.1");
+    CHECK(JsonUtils::moneyText(5.0) == "5");
+    CHECK(JsonUtils::moneyText(12.50) == "12.5");
+    CHECK(JsonUtils::moneyText(0.0) == "0");
+    CHECK(JsonUtils::moneyText(1234.56) == "1234.56");
+
+    // The payer's number is handed to partners in local 0244/050 form.
+    using data_support::utils::PhoneNumberFormatter;
+    CHECK(PhoneNumberFormatter::formatPhoneNumberToLocal("233503789505") == "0503789505");
+    CHECK(PhoneNumberFormatter::formatPhoneNumberToLocal("+233503789505") == "0503789505");
+    CHECK(PhoneNumberFormatter::formatPhoneNumberToLocal("0503789505") == "0503789505");
+}
+
+DROGON_TEST(MagmaCheckoutIntentDtoCallbackUrl)
+{
+    // The USSD checkout request may carry the partner's callbackUrl. It is
+    // optional; when absent the checkout must still parse.
+    Json::Value json;
+    json["zoneId"] = "zone-1";
+    json["planId"] = "35dac097-12b6-401b-64d6-f648d82cf16d";
+    json["msisdn"] = "233503789505";
+    json["provider"] = "telecel";
+    json["beneficiaryMsisdn"] = "";
+    json["callbackUrl"] = "https://api.getflashx.com/ussd/payment-callback";
+
+    const auto dto = data_support::dto::magma_net::CheckoutIntentDto::fromJson(json);
+    CHECK(dto.callbackUrl == "https://api.getflashx.com/ussd/payment-callback");
+    CHECK(dto.provider == "telecel");
+
+    Json::Value withoutCallback;
+    withoutCallback["planId"] = "plan-1";
+    CHECK(data_support::dto::magma_net::CheckoutIntentDto::fromJson(withoutCallback)
+              .callbackUrl.empty());
 }

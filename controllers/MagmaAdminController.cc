@@ -319,6 +319,22 @@ Task<HttpResponsePtr> MagmaAdminController::verifyTransaction(HttpRequestPtr req
     co_return toResponse(co_await magmaService().billing().verifyPayment(auth.businessId, transactionId));
 }
 
+Task<HttpResponsePtr> MagmaAdminController::resendPartnerCallback(HttpRequestPtr req,
+                                                                  std::string intentId) {
+    // Re-queue the partner callback for a settled checkout. Useful when a
+    // partner endpoint was down, when the URL changed, or to recover payments
+    // that settled before callback delivery existed. An optional callbackUrl in
+    // the body overrides the one stored on the intent.
+    const auto auth = co_await authenticateAdmin(req);
+    if (!auth.ok) co_return auth.error;
+    const auto json = req->getJsonObject();
+    const std::string callbackUrl =
+        json ? json->get("callbackUrl", "").asString() : std::string();
+    auto result = co_await magmaService().billing().queuePartnerCallback(
+        auth.businessId, intentId, callbackUrl);
+    co_return toResponse(result, result.success ? k200OK : k400BadRequest);
+}
+
 Task<HttpResponsePtr> MagmaAdminController::refundTransaction(HttpRequestPtr req, std::string transactionId) {
     const auto auth = co_await authenticateAdmin(req);
     if (!auth.ok) co_return auth.error;

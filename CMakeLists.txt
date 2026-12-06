@@ -93,6 +93,7 @@ add_executable(${PROJECT_NAME} main.cc
         services/magma_net/MagmaMonitoringService.cc
         services/magma_net/MagmaMonitoringService.h
         services/magma_net/MagmaOpsService.cc
+        services/magma_net/MagmaPartnerCallbackRules.h
         services/magma_net/MagmaOpsService.h
         services/magma_net/MagmaPlanService.cc
         services/magma_net/MagmaPlanService.h
