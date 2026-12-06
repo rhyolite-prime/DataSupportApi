@@ -28,7 +28,7 @@ namespace data_support::services {
           devices_(radius_),
           monitoring_(),
           reports_(),
-          ops_(radius_, sms_) {}
+          ops_(radius_, sms_, billing_) {}
 
     Task<dto::BaseApiResponse> MagmaNetService::getPortalBootstrap(
         const std::string &zoneCode, const std::string &businessId) {
@@ -122,6 +122,12 @@ namespace data_support::services {
         auto outbox = co_await ops_.drainOutbox(100);
         result["outbox"] = outbox.result;
         co_return okResponse("Ten-minute jobs complete", result);
+    }
+
+    Task<dto::BaseApiResponse> MagmaNetService::flushOutbox() {
+        // Partner callbacks only: a payment request path must not start sending
+        // unrelated queued SMS. The ten-minute job still drains everything.
+        co_return co_await ops_.drainOutbox(20, "PARTNER_PAYMENT_CALLBACK");
     }
 
     Task<dto::BaseApiResponse> MagmaNetService::runHourlyJobs() {

@@ -8,6 +8,8 @@
 #include <json/json.h>
 #include <string>
 
+#include "utils/JsonUtils.h"
+
 namespace data_support::dto::magma_net {
 
     /**
@@ -62,6 +64,10 @@ namespace data_support::dto::magma_net {
         // service. Mapped to the Hubtel MoMo channel server-side; ignored on
         // the WEB channel (the hosted checkout page chooses the instrument).
         std::string provider;
+        // Optional: where to post a payment result for the integrating partner.
+        // Stored on the checkout intent and fired once, after the payment has
+        // been verified and every record settled. No URL -> no callback.
+        std::string callbackUrl;
 
         static CheckoutIntentDto fromJson(const Json::Value &json) {
             CheckoutIntentDto dto;
@@ -77,7 +83,62 @@ namespace data_support::dto::magma_net {
             dto.beneficiaryMsisdn = jsonScalar(json, "beneficiaryMsisdn");
             dto.beneficiaryName = jsonScalar(json, "beneficiaryName");
             dto.provider = jsonScalar(json, "provider");
+            dto.callbackUrl = jsonScalar(json, "callbackUrl");
             return dto;
+        }
+    };
+
+    /**
+     * The result payload posted to an integrating partner's callbackUrl.
+     *
+     * Shape (field names are part of the partner contract):
+     *   {
+     *     "Amount": 0.2,
+     *     "BeneficiaryPhoneNumber": "",            // present only when the buyer
+     *                                              // bought for someone else
+     *     "DataPlan": "DAY-1",                     // plan_code
+     *     "CustomerPhoneNo": "0503789505",         // payer, local 0-prefixed
+     *     "TransactionReference": "MG-...",        // idempotency key
+     *     "PaymentReference": "...",               // provider's id, may be empty
+     *     "ZoneCode": "ACC-01",
+     *     "Status": "SUCCESS",
+     *     "PaidAt": "2026-12-06T14:36:04Z"
+     *   }
+     *
+     * The first four are the documented partner fields; the rest are additive so
+     * a partner can reconcile a payment after a timeout without another call.
+     */
+    struct PartnerPaymentCallback {
+        double amount {0};
+        std::string beneficiaryPhoneNumber;
+        std::string dataPlan;
+        std::string customerPhoneNo;
+        std::string transactionReference;
+        std::string paymentReference;
+        std::string zoneCode;
+        std::string status = "SUCCESS";
+        std::string paidAt;
+
+        [[nodiscard]] Json::Value toJson() const {
+            Json::Value json(Json::objectValue);
+            // A JSON number, not a string: partners treat Amount as money.
+            // moneyNumber keeps 0.2 from going out as 0.20000000000000001.
+            json["Amount"] = data_support::utils::JsonUtils::moneyNumber(amount);
+            if (!beneficiaryPhoneNumber.empty()) {
+                json["BeneficiaryPhoneNumber"] = beneficiaryPhoneNumber;
+            }
+            json["DataPlan"] = dataPlan;
+            json["CustomerPhoneNo"] = customerPhoneNo;
+            json["TransactionReference"] = transactionReference;
+            if (!paymentReference.empty()) {
+                json["PaymentReference"] = paymentReference;
+            }
+            json["ZoneCode"] = zoneCode;
+            json["Status"] = status;
+            if (!paidAt.empty()) {
+                json["PaidAt"] = paidAt;
+            }
+            return json;
         }
     };
 

@@ -57,6 +57,9 @@ namespace data_support::services {
 
         // Job entry points (invoked by the Quartz callbacks below).
         drogon::Task<dto::BaseApiResponse> runTenMinuteJobs();
+        // Flush queued outbox events immediately (partner callbacks should not
+        // wait for the ten-minute tick). Safe to call from a request path.
+        drogon::Task<dto::BaseApiResponse> flushOutbox();
         drogon::Task<dto::BaseApiResponse> runHourlyJobs();
         drogon::Task<dto::BaseApiResponse> runDailyJobs();
         drogon::Task<dto::BaseApiResponse> registerScheduledJobs(QuartzApi &quartz);

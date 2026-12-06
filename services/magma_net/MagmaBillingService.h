@@ -84,6 +84,26 @@ namespace data_support::services {
         drogon::Task<dto::BaseApiResponse> suspendOverdue(const std::string &businessId);
         drogon::Task<dto::BaseApiResponse> reconcilePendingPayments(const std::string &businessId);
 
+        // --- partner callbacks ----------------------------------------------
+        /**
+         * Queue the partner callback for a settled checkout intent. `callbackUrl`
+         * is optional: empty falls back to the URL already on the intent, which
+         * is how a resend works. Refuses when the payment is not settled yet, so
+         * a partner is only ever told about money that actually arrived.
+         */
+        drogon::Task<dto::BaseApiResponse> queuePartnerCallback(const std::string &businessId,
+                                                                const std::string &intentId,
+                                                                const std::string &callbackUrl = "");
+
+        /**
+         * Record the outcome of a partner callback delivery (called by the
+         * outbox worker after it posts to the partner's callbackUrl).
+         * Never throws; a bookkeeping failure must not fail the delivery.
+         */
+        drogon::Task<> markPartnerCallback(const std::string &intentId,
+                                           bool delivered,
+                                           const std::string &error);
+
         // --- helpers used by vouchers --------------------------------------
         drogon::Task<std::string> createPaidSubscription(const std::string &businessId,
                                                          const std::string &subscriberId,
