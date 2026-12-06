@@ -2,7 +2,8 @@ cmake_minimum_required(VERSION 3.10)
 project(DataSupportApi_test CXX)
 
 add_executable(${PROJECT_NAME} test_main.cc magma_net_test.cc
-        ../utils/HmacUtils.cc)
+        ../utils/HmacUtils.cc
+        ../utils/PhoneNumberFormatter.cc)
 
 # ##############################################################################
 # If you include the drogon source code locally in your project, use this method

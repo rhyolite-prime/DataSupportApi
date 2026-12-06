@@ -46,6 +46,11 @@ Task<HttpResponsePtr> MagmaInternalController::daily(HttpRequestPtr req) {
     co_return data_support::magma::toResponse(co_await magmaService().runDailyJobs());
 }
 
+Task<HttpResponsePtr> MagmaInternalController::flushOutbox(HttpRequestPtr req) {
+    if (!internalCaller(req)) co_return denied();
+    co_return data_support::magma::toResponse(co_await magmaService().flushOutbox());
+}
+
 Task<HttpResponsePtr> MagmaInternalController::registerSchedules(HttpRequestPtr req) {
     if (!internalCaller(req)) co_return denied();
     auto plugin = app().getPlugin<data_support::plugins::DataSupportServicePlugin>();
