@@ -29,6 +29,14 @@ namespace data_support::services {
                                                          const std::string &planTypes = "");
         drogon::Task<dto::BaseApiResponse> getPublicPlansForZone(const std::string &zoneCode,
                                                                  const std::string &businessId);
+        // The portal's active-plan list: {id, name, planCode, planType, price}
+        // for plans that are both is_active and is_public, optionally scoped to
+        // a zone (empty zoneCode == the tenant's whole catalogue). `planTypes`
+        // is the raw ?planType= value: comma separated, any case, empty for
+        // all types ("VOLUME", "UNLIMITED", "VOLUME,UNLIMITED", "TIME").
+        drogon::Task<dto::BaseApiResponse> listActivePortalPlans(const std::string &businessId,
+                                                                 const std::string &zoneCode,
+                                                                 const std::string &planTypes);
         drogon::Task<dto::BaseApiResponse> getPlanAvailability(const std::string &businessId,
                                                                const std::string &planId);
         drogon::Task<dto::BaseApiResponse> simulatePlanChange(const std::string &businessId,

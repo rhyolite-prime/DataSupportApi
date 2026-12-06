@@ -6,11 +6,11 @@
 #define DATASUPPORTAPI_TRANSACTIONSTATUSCODE_H
 
 
-namespace data_support::constants {
 
-    namespace TransactionStatusCode {
+
+    namespace data_support::constants::TransactionStatusCode {
         constexpr const char* HUBTEL_TRANSACTION_SUCCESS_CODE = "0000";  // Success indicator for hubtel transactions
         constexpr const char* HUBTEL_TRANSACTION_REQUEST_ACCEPTED = "0001";  // Request accepted
     }
-}
+
 #endif //DATASUPPORTAPI_TRANSACTIONSTATUSCODE_H

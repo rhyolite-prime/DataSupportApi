@@ -76,6 +76,7 @@ add_executable(${PROJECT_NAME} main.cc
         dto/magma_net/AgentDto.h
         dto/magma_net/CheckoutDto.h
         dto/magma_net/DataPlanDto.h
+        dto/magma_net/PortalPlanDto.h
         dto/magma_net/OpsDto.h
         dto/magma_net/SubscriberDto.h
         dto/magma_net/VoucherDto.h
@@ -95,6 +96,7 @@ add_executable(${PROJECT_NAME} main.cc
         services/magma_net/MagmaOpsService.h
         services/magma_net/MagmaPlanService.cc
         services/magma_net/MagmaPlanService.h
+        services/magma_net/MagmaPortalPlanRules.h
         services/magma_net/MagmaRadiusService.cc
         services/magma_net/MagmaRadiusService.h
         services/magma_net/MagmaReportService.cc

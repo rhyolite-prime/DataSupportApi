@@ -83,14 +83,10 @@ void MagmaSubscriberJwtAuthFilter::doFilter(const HttpRequestPtr &req,
       return;
     }
 
-    auto userId = decoded.get_payload_claim("subscriberId").as_string();
-    req->attributes()->insert("subscriberId", userId);
-    LOG_DEBUG << "Extracted subscriberId: " << userId;
+    auto subscriberId = decoded.get_payload_claim("subscriberId").as_string();
+    req->attributes()->insert("subscriberId", subscriberId);
+    LOG_DEBUG << "Extracted subscriberId: " << subscriberId;
 
-    if (decoded.has_payload_claim("role")) {
-      auto role = decoded.get_payload_claim("role").as_string();
-      req->attributes()->insert("role", role);
-    }
 
     if (decoded.has_payload_claim("businessId")) {
       auto businessId = decoded.get_payload_claim("businessId").as_string();
