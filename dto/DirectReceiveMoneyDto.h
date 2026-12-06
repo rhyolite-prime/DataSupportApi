@@ -132,6 +132,13 @@ namespace data_support::dto {
         std::string clientReference;
         int code {0};
         std::string checkoutUrl;
+        // Populated by transactionStatusCheck so callers (e.g.
+        // MagmaPayService::verify) can map the provider outcome without
+        // re-parsing the raw payload.
+        std::string transactionStatus;
+        std::string transactionId;
+        double amount {0};
+        Json::Value raw;
     };
 
     class HubtelWebCheckoutDto {
