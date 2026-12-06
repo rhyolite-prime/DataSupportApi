@@ -491,7 +491,7 @@ namespace data_support::services {
                 payerMsisdn);
 
             const std::string callbackUrl =
-                MagmaSettings::instance().apiBaseUrl + "/api/v1/magma/webhooks/checkout";
+                MagmaSettings::instance().apiBaseUrl + "/api/v1/magma/webhooks/hubtel/checkout";
 
             // Kick off payment. Either way the caller learns how the buyer is
             // expected to pay:
