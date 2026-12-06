@@ -9,8 +9,15 @@
 #include "BusinessAccounts.h"
 #include "constants/TransactionStatusCode.h"
 #include "plugins/DataSupportServicePlugin.h"
+#include "utils/DbUtils.h"
 
 namespace data_support::services {
+
+    namespace {
+        // Status strings arrive in mixed case from Hubtel ("Paid", "paid",
+        // "PENDING"); compare them case-insensitively.
+        using data_support::utils::lowerCopy;
+    }
 
 
 drogon::Task<dto::TransactionResponse> HubtelApi::initializeDirectReceiveMoney(const std::string &businessId, const dto::DirectReceiveMoneyDto &dto) {
@@ -299,13 +306,42 @@ drogon::Task<dto::TransactionResponse> HubtelApi::transactionStatusCheck(const s
 
                 LOG_INFO << "DirectReceiveMoneyStatusCheck response => " << responseStr << ", reference: " << paymentReference;
 
-                response.code = (result.responseCode == constants::TransactionStatusCode::HUBTEL_TRANSACTION_SUCCESS_CODE) ? 0 : 1;
-                response.message = (result.responseCode == constants::TransactionStatusCode::HUBTEL_TRANSACTION_SUCCESS_CODE) ? "Transaction processed successfully." : "Transaction failed.";
+                // The status endpoint reports the transaction's own state in
+                // `data.status` / `data.transactionStatus` ("Paid", "Pending",
+                // "Failed"). A ResponseCode other than 0000 is not on its own a
+                // failed transaction: a direct-receive charge that is still
+                // awaiting the customer also answers non-0000. The transaction
+                // status is authoritative, so it decides success; ResponseCode
+                // is only the fallback when the payload carries no status at all.
+                const std::string transactionState = result.data.transactionStatusOrStatus();
+                const std::string topLevelStatus = result.status;
+                const bool stateSucceeded =
+                    lowerCopy(transactionState) == "paid" ||
+                    lowerCopy(transactionState) == "completed" ||
+                    lowerCopy(topLevelStatus) == "success" ||
+                    lowerCopy(topLevelStatus) == "successful";
+                const bool stateFailed =
+                    lowerCopy(transactionState) == "failed" ||
+                    lowerCopy(transactionState) == "cancelled" ||
+                    lowerCopy(transactionState) == "reversed" ||
+                    lowerCopy(topLevelStatus) == "failed";
+                const bool statusCodeOk =
+                    result.responseCode == constants::TransactionStatusCode::HUBTEL_TRANSACTION_SUCCESS_CODE;
+                const bool succeeded = stateSucceeded || (transactionState.empty() && statusCodeOk);
+
+                response.code = succeeded ? 0 : 1;
+                if (succeeded) {
+                    response.message = "Transaction processed successfully.";
+                } else if (!stateFailed) {
+                    // Pending/processing: the transaction is still alive, so the
+                    // message must not claim it failed.
+                    response.message = "Transaction is awaiting confirmation.";
+                } else {
+                    response.message = "Transaction failed.";
+                }
                 // Surface the transaction outcome so callers can map
                 // paid/pending/amount without re-parsing the payload.
-                response.transactionStatus = result.data.transactionStatus.empty()
-                                               ? result.status
-                                               : result.data.transactionStatus;
+                response.transactionStatus = transactionState.empty() ? topLevelStatus : transactionState;
                 response.transactionId = result.data.transactionId;
                 response.amount = result.data.amount;
                 response.raw = jsonResponse;
