@@ -18,12 +18,14 @@ public:
     ADD_METHOD_TO(MagmaInternalController::hourly, std::string(PREFIX) + "jobs/hourly", Post, Get, Options);
     ADD_METHOD_TO(MagmaInternalController::daily, std::string(PREFIX) + "jobs/daily", Post, Get, Options);
     ADD_METHOD_TO(MagmaInternalController::registerSchedules, std::string(PREFIX) + "jobs/register-schedules", Post, Get, Options);
+    ADD_METHOD_TO(MagmaInternalController::flushOutbox, std::string(PREFIX) + "jobs/flush-outbox", Post, Get, Options);
     METHOD_LIST_END
 
     Task<HttpResponsePtr> tenMinute(HttpRequestPtr req);
     Task<HttpResponsePtr> hourly(HttpRequestPtr req);
     Task<HttpResponsePtr> daily(HttpRequestPtr req);
     Task<HttpResponsePtr> registerSchedules(HttpRequestPtr req);
+    Task<HttpResponsePtr> flushOutbox(HttpRequestPtr req);
 };
 
 #endif //DATASUPPORTAPI_MAGMAINTERNALCONTROLLER_H

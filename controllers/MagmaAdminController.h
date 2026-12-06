@@ -64,6 +64,7 @@ public:
     ADD_METHOD_TO(MagmaAdminController::listTransactions, std::string(PREFIX) + "transactions", Get, Options);
     ADD_METHOD_TO(MagmaAdminController::verifyTransaction, std::string(PREFIX) + "transactions/{1}/verify", Post, Options);
     ADD_METHOD_TO(MagmaAdminController::refundTransaction, std::string(PREFIX) + "transactions/{1}/refund", Post, Options);
+    ADD_METHOD_TO(MagmaAdminController::resendPartnerCallback, std::string(PREFIX) + "checkout-intents/{1}/partner-callback", Post, Options);
     ADD_METHOD_TO(MagmaAdminController::revenue, std::string(PREFIX) + "revenue", Get, Options);
     ADD_METHOD_TO(MagmaAdminController::runInvoices, std::string(PREFIX) + "invoices/run", Post, Options);
     ADD_METHOD_TO(MagmaAdminController::suspendOverdue, std::string(PREFIX) + "suspend-overdue", Post, Options);
@@ -123,6 +124,7 @@ public:
     Task<HttpResponsePtr> terminateSubscription(HttpRequestPtr req, std::string subscriptionId);
     Task<HttpResponsePtr> listTransactions(HttpRequestPtr req);
     Task<HttpResponsePtr> verifyTransaction(HttpRequestPtr req, std::string transactionId);
+    Task<HttpResponsePtr> resendPartnerCallback(HttpRequestPtr req, std::string intentId);
     Task<HttpResponsePtr> refundTransaction(HttpRequestPtr req, std::string transactionId);
     Task<HttpResponsePtr> revenue(HttpRequestPtr req);
     Task<HttpResponsePtr> runInvoices(HttpRequestPtr req);
