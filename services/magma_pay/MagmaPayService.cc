@@ -9,6 +9,8 @@
 #include <algorithm>
 #include <sstream>
 
+#include "plugins/DataSupportServicePlugin.h"
+#include "services/hubtel_api/HubtelApi.h"
 #include "services/magma_net/MagmaSettings.h"
 #include "services/magma_net/MagmaSupport.h"
 #include "utils/DbUtils.h"
@@ -267,42 +269,28 @@ namespace data_support::services {
                 co_return result;
             }
 
-            // Default: Hubtel
-            const auto &hubtel = config["HubtelPaymentApi"];
-            if (hubtel.isNull()) {
-                result.message = "Hubtel is not configured";
-                co_return result;
-            }
-            const std::string accountId = hubtel.get("PosSalesAccountId", "").asString();
-            auto client = HttpClient::newHttpClient("https://api-txnstatus.hubtel.com");
-            auto req = HttpRequest::newHttpRequest();
-            req->setMethod(Get);
-            req->setPath("/transactions/" + accountId + "/status");
-            req->setParameter("clientReference",
-                              providerReference.empty() ? internalReference : providerReference);
-            req->addHeader("Authorization",
-                           authHeader(hubtel.get("ApiIdOrUsername", "").asString(),
-                                      hubtel.get("ApiKeyOrPassword", "").asString()));
+            // Default: Hubtel. Delegate to the shared HubtelApi so every
+            // Hubtel status check goes through one code path (config
+            // lookup, auth, request and parsing) instead of duplicating
+            // the txnstatus call here.
+            const std::string reference =
+                providerReference.empty() ? internalReference : providerReference;
+            auto plugin = drogon::app().getPlugin<data_support::plugins::DataSupportServicePlugin>();
+            // HubtelApi is stateless, so fall back to a local instance if
+            // the plugin is unavailable (e.g. unit tests).
+            HubtelApi fallbackHubtel;
+            HubtelApi &hubtel = plugin ? plugin->getHubtelApi() : fallbackHubtel;
+            const auto hubtelStatus = co_await hubtel.transactionStatusCheck(businessId, reference);
 
-            auto response = co_await client->sendRequestCoro(req, 20.0);
-            if (response == nullptr) {
-                result.message = "No response from Hubtel";
-                co_return result;
+            result.message = hubtelStatus.message;
+            result.raw = hubtelStatus.raw.isNull() ? Json::Value(Json::objectValue) : hubtelStatus.raw;
+            result.status = hubtelStatus.transactionStatus;
+            result.amount = hubtelStatus.amount;
+            if (!hubtelStatus.transactionId.empty()) {
+                result.providerReference = hubtelStatus.transactionId;
             }
-            const auto body = parseJson(std::string(response->getBody()));
-            result.raw = body;
-            if (body.isObject() && body["Data"].isObject()) {
-                const auto &data = body["Data"];
-                result.status = jsonString(data, "TransactionStatus");
-                result.amount = jsonDouble(data, "Amount", 0.0);
-                result.providerReference = jsonString(data, "TransactionId");
-                result.paid = statusIsPaid(result.status);
-                result.pending = statusIsPending(result.status);
-            } else {
-                result.status = jsonString(body, "Status");
-                result.paid = statusIsPaid(result.status);
-                result.pending = statusIsPending(result.status);
-            }
+            result.paid = statusIsPaid(result.status);
+            result.pending = statusIsPending(result.status);
             co_return result;
         } catch (const std::exception &e) {
             LOG_ERROR << "[MagmaPay] verify error: " << e.what();
