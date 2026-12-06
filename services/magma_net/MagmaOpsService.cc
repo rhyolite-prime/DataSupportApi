@@ -341,6 +341,7 @@ namespace data_support::services {
         }
 
         const auto parsed = UrlUtils::parseUrl(callbackUrl);
+        std::string callbackError;
         try {
             auto client = HttpClient::newHttpClient(parsed.host);
             auto req = HttpRequest::newHttpRequest();
@@ -376,9 +377,10 @@ namespace data_support::services {
             co_return false;
         } catch (const std::exception &e) {
             LOG_ERROR << "[MagmaNet] partner callback failed: " << e.what();
-            co_await billing_.markPartnerCallback(intentId, false, e.what());
-            co_return false;
+            callbackError = e.what();
         }
+        co_await billing_.markPartnerCallback(intentId, false, callbackError);
+        co_return false;
     }
 
     Task<bool> MagmaOpsService::processOutboxEvent(const std::string &eventType,
