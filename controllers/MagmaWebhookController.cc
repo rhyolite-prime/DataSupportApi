@@ -25,11 +25,14 @@ namespace {
 }
 
 Task<HttpResponsePtr> MagmaWebhookController::hubtelCheckout(HttpRequestPtr req) {
-    const auto json = req->getJsonObject();
-    if (!json) {
+    const auto jsonPtr = req->getJsonObject();
+    if (!jsonPtr) {
         co_return jsonGuard();
     }
-    auto result = co_await magmaService().billing().handleProviderCallback("HUBTEL", *json);
+    LOG_DEBUG << "[MagmaWebHook]Received Direct Receive Money callback from hubtel =>" << jsonPtr->toStyledString();
+
+
+    auto result = co_await magmaService().billing().handleProviderCallback("HUBTEL", *jsonPtr);
     co_return toResponse(result, result.success ? k200OK : k400BadRequest);
 }
 
