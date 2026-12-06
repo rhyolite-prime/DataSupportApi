@@ -7,8 +7,10 @@
 
 #include <drogon/drogon_test.h>
 
+#include <sstream>
 #include <string>
 
+#include "dto/DirectReceiveMoneyDto.h"
 #include "dto/magma_net/CheckoutDto.h"
 #include "services/magma_net/MagmaAccountRules.h"
 #include "services/magma_net/MagmaFeeRules.h"
@@ -398,4 +400,86 @@ DROGON_TEST(MagmaPortalPlanRow)
     CHECK(PortalPlanRules::priceOf("") == 0.0);
     CHECK(PortalPlanRules::priceOf("not-a-price") == 0.0);
     CHECK(PortalPlanRules::priceOf("8.00x") == 0.0);
+}
+
+DROGON_TEST(MagmaHubtelTransactionStatusDtoCamelCase)
+{
+    // Regression: the Hubtel txnstatus endpoint answers in camelCase
+    // (`responseCode`, `data`, `data.status`), unlike the webhook, which uses
+    // PascalCase. Parsing only PascalCase left every field empty, so a genuinely
+    // paid charge looked like an empty status -- which reads as "pending" and
+    // made the checkout webhook answer 400 Bad Request.
+    const std::string body = R"({
+        "message": "Successful",
+        "responseCode": "0000",
+        "data": {
+            "date": "2026-12-06T12:44:07.6705031Z",
+            "status": "Paid",
+            "transactionId": "ea491a2b2dc54964a1761a3ec520eb69",
+            "externalTransactionId": "95463632383",
+            "paymentMethod": "mobilemoney",
+            "clientReference": "MG-7dd6d20d7877",
+            "amount": 0.1,
+            "charges": 0,
+            "isFulfilled": null
+        }
+    })";
+
+    Json::Value json;
+    Json::CharReaderBuilder builder;
+    std::string errors;
+    std::istringstream stream(body);
+    REQUIRE(Json::parseFromStream(builder, stream, &json, &errors));
+
+    const auto status = data_support::dto::TransactionStatusResponse::fromJson(json);
+    CHECK(status.responseCode == "0000");
+    // The state lives in `data.status`, not `data.transactionStatus`.
+    CHECK(status.data.transactionStatusOrStatus() == "Paid");
+    CHECK(status.data.transactionId == "ea491a2b2dc54964a1761a3ec520eb69");
+    CHECK(status.data.clientReference == "MG-7dd6d20d7877");
+    CHECK(status.data.networkTransactionId == "95463632383");
+    CHECK(status.data.amount == 0.1);
+}
+
+DROGON_TEST(MagmaHubtelTransactionStatusDtoPascalCase)
+{
+    // The older/alternate spelling must keep parsing: both shapes are accepted.
+    Json::Value json;
+    json["ResponseCode"] = "0000";
+    json["Status"] = "Success";
+    json["Data"]["TransactionId"] = "tx-1";
+    json["Data"]["TransactionStatus"] = "Paid";
+    json["Data"]["Amount"] = 12.5;
+
+    const auto status = data_support::dto::TransactionStatusResponse::fromJson(json);
+    CHECK(status.responseCode == "0000");
+    CHECK(status.status == "Success");
+    CHECK(status.data.transactionStatusOrStatus() == "Paid");
+    CHECK(status.data.transactionId == "tx-1");
+    CHECK(status.data.amount == 12.5);
+
+    // An absent payload must not invent a status or throw.
+    const auto empty = data_support::dto::TransactionStatusResponse::fromJson(Json::Value(Json::nullValue));
+    CHECK(empty.data.transactionStatusOrStatus().empty());
+    CHECK(empty.data.amount == 0.0);
+}
+
+DROGON_TEST(MagmaHubtelWebCheckoutDtoCamelCase)
+{
+    // Same casing trap on the checkout initialisation response: Hubtel answers
+    // in camelCase, so a PascalCase-only parse dropped the checkout URL.
+    Json::Value json;
+    json["responseCode"] = "0000";
+    json["status"] = "Success";
+    json["data"]["checkoutUrl"] = "https://pay.hubtel.example/checkout/1";
+    json["data"]["checkoutId"] = "ck-1";
+    json["data"]["checkoutDirectUrl"] = "https://pay.hubtel.example/direct/1";
+    json["data"]["clientReference"] = "MG-9";
+
+    const auto checkout = data_support::dto::HubtelWebCheckoutResponse::fromJson(json);
+    CHECK(checkout.responseCode == "0000");
+    CHECK(checkout.data.checkoutUrl == "https://pay.hubtel.example/checkout/1");
+    CHECK(checkout.data.checkoutId == "ck-1");
+    CHECK(checkout.data.checkoutDirectUrl == "https://pay.hubtel.example/direct/1");
+    CHECK(checkout.data.clientReference == "MG-9");
 }

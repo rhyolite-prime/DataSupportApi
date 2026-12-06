@@ -10,6 +10,55 @@
 
 namespace data_support::dto {
 
+    namespace json_keys {
+        // Hubtel is inconsistent about key casing: the webhook and some older
+        // responses use PascalCase ("ResponseCode", "Data", "TransactionStatus"),
+        // while the txnstatus endpoint answers in camelCase ("responseCode",
+        // "data", "status"). A lookup that only tries one spelling parses to
+        // empty strings without failing, and an empty status reads as "pending"
+        // downstream, so every field must accept both spellings.
+        inline const Json::Value *either(const Json::Value &json, const char *primary,
+                                         const char *alternate) {
+            if (!json.isObject()) {
+                return nullptr;
+            }
+            if (json.isMember(primary) && !json[primary].isNull()) {
+                return &json[primary];
+            }
+            if (json.isMember(alternate) && !json[alternate].isNull()) {
+                return &json[alternate];
+            }
+            return nullptr;
+        }
+
+        inline std::string string(const Json::Value &json, const char *primary,
+                                  const char *alternate) {
+            const Json::Value *value = either(json, primary, alternate);
+            if (value == nullptr) {
+                return "";
+            }
+            return value->isString()
+                       ? value->asString()
+                       : Json::writeString(Json::StreamWriterBuilder(), *value);
+        }
+
+        inline double number(const Json::Value &json, const char *primary,
+                             const char *alternate) {
+            const Json::Value *value = either(json, primary, alternate);
+            if (value == nullptr) {
+                return 0.0;
+            }
+            if (value->isString()) {
+                try {
+                    return std::stod(value->asString());
+                } catch (...) {
+                    return 0.0;
+                }
+            }
+            return value->asDouble();
+        }
+    } // namespace json_keys
+
     class DirectReceiveMoneyDto {
         std::string customerName;
         std::string customerMsisdn;
@@ -192,32 +241,19 @@ namespace data_support::dto {
         static HubtelWebCheckoutResponse fromJson(const Json::Value &json) {
             HubtelWebCheckoutResponse res;
             // API returns camelCase: responseCode, status, data
-            if (json.isMember("responseCode")) res.responseCode = json["responseCode"].asString();
-            else if (json.isMember("ResponseCode")) res.responseCode = json["ResponseCode"].asString();
+            res.responseCode = json_keys::string(json, "responseCode", "ResponseCode");
+            res.status = json_keys::string(json, "status", "Status");
 
-            if (json.isMember("status")) res.status = json["status"].asString();
-            else if (json.isMember("Status")) res.status = json["Status"].asString();
-
-            const Json::Value *dataNode = nullptr;
-            if (json.isMember("data") && json["data"].isObject()) dataNode = &json["data"];
-            else if (json.isMember("Data") && json["Data"].isObject()) dataNode = &json["Data"];
-
-            if (dataNode) {
+            const Json::Value *dataNode = json_keys::either(json, "data", "Data");
+            if (dataNode != nullptr && dataNode->isObject()) {
                 const auto &d = *dataNode;
-                if (d.isMember("checkoutUrl")) res.data.checkoutUrl = d["checkoutUrl"].asString();
-                else if (d.isMember("CheckoutUrl")) res.data.checkoutUrl = d["CheckoutUrl"].asString();
-
-                if (d.isMember("checkoutId")) res.data.checkoutId = d["checkoutId"].asString();
-                else if (d.isMember("CheckoutId")) res.data.checkoutId = d["CheckoutId"].asString();
-
-                if (d.isMember("clientReference")) res.data.clientReference = d["clientReference"].asString();
-                else if (d.isMember("ClientReference")) res.data.clientReference = d["ClientReference"].asString();
-
-                if (d.isMember("message")) res.data.message = d["message"].asString();
-                else if (d.isMember("Message")) res.data.message = d["Message"].asString();
-
-                if (d.isMember("checkoutDirectUrl")) res.data.checkoutDirectUrl = d["checkoutDirectUrl"].asString();
-                else if (d.isMember("CheckoutDirectUrl")) res.data.checkoutDirectUrl = d["CheckoutDirectUrl"].asString();
+                res.data.checkoutUrl = json_keys::string(d, "checkoutUrl", "CheckoutUrl");
+                res.data.checkoutId = json_keys::string(d, "checkoutId", "CheckoutId");
+                res.data.clientReference =
+                    json_keys::string(d, "clientReference", "ClientReference");
+                res.data.message = json_keys::string(d, "message", "Message");
+                res.data.checkoutDirectUrl =
+                    json_keys::string(d, "checkoutDirectUrl", "CheckoutDirectUrl");
             }
             return res;
         }
@@ -361,7 +397,15 @@ namespace data_support::dto {
             std::string channel;
             std::string customerNumber;
             std::string transactionStatus;
+            // The txnstatus endpoint answers with a lowercase `data.status`
+            // ("Paid") rather than `data.transactionStatus`; both spellings are
+            // accepted and normalised into transactionStatus().
+            std::string status;
             std::string createdAt;
+
+            [[nodiscard]] std::string transactionStatusOrStatus() const {
+                return transactionStatus.empty() ? status : transactionStatus;
+            }
         };
 
         std::string responseCode;
@@ -371,20 +415,28 @@ namespace data_support::dto {
         static TransactionStatusResponse fromJson(const Json::Value &json) {
             TransactionStatusResponse res;
 
-            if (json.isMember("ResponseCode")) res.responseCode = json["ResponseCode"].asString();
-            if (json.isMember("Status")) res.status = json["Status"].asString();
+            // Tolerates both PascalCase (webhook style) and camelCase (txnstatus).
+            res.responseCode = json_keys::string(json, "ResponseCode", "responseCode");
+            res.status = json_keys::string(json, "Status", "status");
 
-            if (json.isMember("Data") && json["Data"].isObject()) {
-                const auto &d = json["Data"];
-                if (d.isMember("TransactionId")) res.data.transactionId = d["TransactionId"].asString();
-                if (d.isMember("NetworkTransactionId")) res.data.networkTransactionId = d["NetworkTransactionId"].asString();
-                if (d.isMember("Amount")) res.data.amount = d["Amount"].asDouble();
-                if (d.isMember("Fees")) res.data.fees = d["Fees"].asDouble();
-                if (d.isMember("ClientReference")) res.data.clientReference = d["ClientReference"].asString();
-                if (d.isMember("Channel")) res.data.channel = d["Channel"].asString();
-                if (d.isMember("CustomerNumber")) res.data.customerNumber = d["CustomerNumber"].asString();
-                if (d.isMember("TransactionStatus")) res.data.transactionStatus = d["TransactionStatus"].asString();
-                if (d.isMember("CreatedAt")) res.data.createdAt = d["CreatedAt"].asString();
+            const Json::Value *dataNode = json_keys::either(json, "Data", "data");
+            if (dataNode != nullptr && dataNode->isObject()) {
+                const auto &d = *dataNode;
+                res.data.transactionId =
+                    json_keys::string(d, "TransactionId", "transactionId");
+                res.data.networkTransactionId =
+                    json_keys::string(d, "NetworkTransactionId", "externalTransactionId");
+                res.data.amount = json_keys::number(d, "Amount", "amount");
+                res.data.fees = json_keys::number(d, "Fees", "charges");
+                res.data.clientReference =
+                    json_keys::string(d, "ClientReference", "clientReference");
+                res.data.channel = json_keys::string(d, "Channel", "paymentMethod");
+                res.data.customerNumber =
+                    json_keys::string(d, "CustomerNumber", "customerNumber");
+                res.data.transactionStatus =
+                    json_keys::string(d, "TransactionStatus", "transactionStatus");
+                res.data.status = json_keys::string(d, "Status", "status");
+                res.data.createdAt = json_keys::string(d, "CreatedAt", "date");
             }
             return res;
         }
@@ -401,7 +453,7 @@ namespace data_support::dto {
             d["ClientReference"] = data.clientReference;
             d["Channel"] = data.channel;
             d["CustomerNumber"] = data.customerNumber;
-            d["TransactionStatus"] = data.transactionStatus;
+            d["TransactionStatus"] = data.transactionStatusOrStatus();
             d["CreatedAt"] = data.createdAt;
             json["Data"] = d;
             return json;
